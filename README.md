@@ -1,9 +1,29 @@
-# Créer son application avec l'IA, sans sauter les étapes
+# ContremAItre
+
+**L'IA fait le travail, ContremAItre surveille le chantier.** Par [DACIM](https://dacim.fr).
 
 Vous créez un outil pour votre entreprise avec Claude Code. L'IA écrit vite un code qui marche, mais elle
 ne vous demande pas toujours qui pourra le voir, quelles données vont dedans, ni ce qui se passe si elles fuitent.
 
-Ce guide lui fait poser ces questions, avancer par petits lots, et s'arrêter quand un contrôle ne passe pas.
+Contremaître lui fait poser ces questions, avancer par petits lots, et s'arrêter quand un contrôle ne passe pas.
+
+```mermaid
+flowchart TD
+    A["Votre idée"] --> B["Contremaître vous interroge<br/>Qui s'en sert ? Avec quelles données ?"]
+    B --> C["Vous validez le résumé"]
+    C --> D["L'IA construit un lot"]
+    D --> E{"Contremaître<br/>contrôle"}
+    E -- "Refusé : l'IA corrige" --> D
+    E -- "Accepté" --> F["Vous essayez le lot"]
+    F -- "Lot suivant" --> D
+    F -- "Dernier lot" --> G["Mise en service"]
+    classDef vous fill:#E8EEF6,stroke:#3C5A82,color:#1D2B3C
+    classDef garde fill:#23395A,stroke:#FF8C1A,stroke-width:3px,color:#F7F6F2
+    class A,C,F,G vous
+    class B,E garde
+```
+
+**Son objectif** : que votre application fasse ce dont vous avez besoin, sans laisser traîner les données de vos clients.
 
 ## Ce qu'il fait
 
@@ -20,7 +40,7 @@ Il vous faut [Claude Code](https://code.claude.com/docs), [Node.js](https://node
 Dans Claude Code, tapez ces deux lignes, l'une après l'autre :
 
 ```
-/plugin marketplace add Romso94/dacim-vibe-coding
+/plugin marketplace add Romso94/contremaitre
 /plugin install dacim@dacim
 ```
 
