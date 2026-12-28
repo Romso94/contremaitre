@@ -89,6 +89,8 @@ Seulement dans un projet déjà cadré, et pour les commandes lancées par Claud
 - **un enregistrement (commit)** quand il reconnaît une clé ou un mot de passe dans le code
 - **un envoi ou une mise en ligne** quand le code a changé depuis le dernier contrôle, ou qu'un secret traîne dans un
   commit pas encore envoyé
+- **un effacement sans retour** (base remise à zéro, dossier ou service supprimé) attend votre accord. Il reconnaît les
+  commandes courantes, pas toutes
 - **au niveau 3**, toute mise en ligne attend en plus votre accord
 
 Le contrôle d'un lot cherche les secrets et les failles connues des dépendances, construit l'application, puis lance les tests. Il signale aussi,
@@ -117,8 +119,10 @@ Votre conversation, elle, passe par Claude, comme d'habitude.
 - [OWASP Top 10 pour les applications d'IA, 2026](https://genai.owasp.org/resource/owasp-genai-llm-top-10-2026/)
 - [OWASP Top 10 pour les agents d'IA, 2026](https://genai.owasp.org/resource/owasp-top-10-for-agentic-applications-for-2026/)
 - [Recommandations de sécurité pour un système d'IA générative](https://cyber.gouv.fr/sites/default/files/document/Recommandations_de_s%C3%A9curit%C3%A9_pour_un_syst%C3%A8me_d_IA_g%C3%A9n%C3%A9rative.pdf), ANSSI, 2024
+- [Guide OpenSSF pour les consignes données aux IA qui codent](https://best.openssf.org/Security-Focused-Guide-for-AI-Code-Assistant-Instructions), 2025
+- [Avis technique de l'ENISA sur le développement assisté par IA](https://www.enisa.europa.eu/sites/default/files/2026-09/ENISA%20Technical%20Advisory-AI-assisted-software-development-draft.pdf), projet de septembre 2026
 
-Les règles sont reformulées et triées pour une petite entreprise. Ni l'OWASP ni l'ANSSI n'ont relu ou approuvé Contremaître,
+Les règles sont reformulées et triées pour une petite entreprise. Aucun de ces organismes n'a relu ou approuvé Contremaître,
 et le suivre ne vaut pas audit.
 
 ## Mettre à jour ou retirer

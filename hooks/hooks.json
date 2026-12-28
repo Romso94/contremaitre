@@ -1,6 +1,13 @@
 {
-  "description": "Dans un projet cadré (securite/cadrage.md), bloque l'envoi de secrets et la mise en ligne sans contrôle à jour.",
+  "description": "Dans un projet cadré (securite/cadrage.md), bloque l'envoi de secrets et la mise en ligne sans contrôle à jour. Demande un accord avant un effacement sans retour.",
   "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          { "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/rappel.js"], "timeout": 15 }
+        ]
+      }
+    ],
     "PreToolUse": [
       {
         "matcher": "Bash|PowerShell",

@@ -1,6 +1,7 @@
 // Hook PreToolUse : regarde les commandes que Claude veut lancer dans un projet cadré.
 //   commit                  -> refusé si un secret traîne
 //   envoi ou mise en ligne  -> refusé sans contrôle à jour ; accord humain demandé au niveau 3
+//   effacement sans retour  -> accord humain demandé
 // C'est un garde-fou contre les oublis, pas une barrière contre quelqu'un qui veut passer outre.
 const fs = require('node:fs');
 const os = require('node:os');
@@ -27,6 +28,53 @@ const PUBLIER = new RegExp(`${DEBUT}(?:${[
   String.raw`heroku\s+container:release\b`,
   String.raw`(?:scp|rsync)\s.*\w:`,
 ].join('|')})`, 'i');
+// Ce qui efface sans retour : base remise à zéro, service supprimé, historique ou dossier écrasé.
+// ponytail: liste des commandes courantes, et lecture du seul script lancé ; un effacement plus caché ou par un serveur MCP passe.
+const EFFACER = new RegExp(`${DEBUT}(?:${[
+  String.raw`${GIT}(?:push\s(?:.*\s)?(?:--force\S*|-f)(?=\s|$)|reset\s.*--hard\b|clean\s.*-\w*f)`,
+  String.raw`prisma\s+(?:migrate\s+reset|db\s+push\s.*--(?:force-reset|accept-data-loss))\b`,
+  String.raw`(?:php\s+)?artisan\s+(?:migrate:(?:fresh|refresh|reset)|db:wipe)\b`,
+  String.raw`(?:rails|rake)\s+db:(?:drop|reset)\b`,
+  String.raw`python3?\s+manage\.py\s+flush\b`,
+  String.raw`dropdb\s`,
+  String.raw`docker(?:\s+|-)compose\s.*\bdown\s.*(?:-v|--volumes)\b`,
+  String.raw`docker\s+(?:volume\s+(?:rm|prune)|system\s+prune\s.*--volumes)\b`,
+  String.raw`terraform\s+destroy\b`,
+  String.raw`(?:supabase|railway|vercel|netlify|heroku|flyctl|fly|firebase|gcloud|aws|az|gh|wrangler|neonctl|neon|doctl|scw|turso)(?:@\S+)?\s(?:.*\s)?(?:\S+:)?(?:delete|destroy|reset|rm|remove)(?![\w:])`,
+  String.raw`curl(?:\.exe)?\s.*(?:-X|--request)[\s=]*DELETE\b`,
+  String.raw`(?:Invoke-RestMethod|Invoke-WebRequest|irm|iwr)\s.*-Method\s+Delete\b`,
+  String.raw`(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?\S*(?:reset|drop|wipe)\S*(?=\s|$)`,
+].join('|')})`, 'i');
+const CLIENT_SQL = new RegExp(`${DEBUT}(?:psql|mysql|mariadb|sqlite3|sqlcmd|prisma|supabase|wrangler|turso)(?:\\.exe)?(?=\\s|$)`, 'i');
+const SQL_EFFACE = /\b(?:DROP\s+(?:TABLE|DATABASE|SCHEMA)|TRUNCATE|DELETE\s+FROM\s+[^\s;]+\s*(?:;|["']|$))/i;
+const SUPPRIMER = new RegExp(`${DEBUT}(?:rm\\s+(?:.*\\s)?(?:-\\w*r\\w*|--recursive)(?=\\s|$)|(?:Remove-Item|ri|rm|del)\\s.*-Recurse\\b|(?:rmdir|rd|del)\\s.*/s\\b)`, 'i');
+const SUPPRIMER_FICHIER = new RegExp(`${DEBUT}(?:rm|del|erase|ri|unlink|Remove-Item|shred|truncate)\\s`, 'i');
+// Un seul fichier suffit à tout perdre : la base, sa sauvegarde, les clés.
+const PRECIEUX = /(?:\.(?:db|sqlite3?|mdb|accdb|sql|dump|bak)(?:-wal|-shm)?\*?|(?:^|[\\/])\.env(?!\.example)[\w.]*)$/i;
+// Ce qu'une commande refabrique : l'effacer ne perd rien.
+const REFABRIQUE = /^(?:node_modules|\.next|\.nuxt|\.svelte-kit|\.turbo|\.cache|\.vite|dist|build|out|coverage|__pycache__|\.pytest_cache|\.venv|venv)$/;
+const SCRIPT = new RegExp(`${DEBUT}(?:node|tsx|ts-node|bun|deno|python3?|py)(?:\\.exe)?\\s`, 'i');
+const CODE_EFFACE = /\b(?:DROP\s+(?:TABLE|DATABASE|SCHEMA)|TRUNCATE\s+(?:TABLE\s+)?\w|DELETE\s+FROM\s+["'`\w.]+\s*(?:[;"'`)]|$)|(?:unlink|rm|rmdir)(?:Sync)?\s*\(|deleteMany\s*\(\s*(?:\{\s*\})?\s*\)|os\.remove\s*\(|shutil\.rmtree\s*\()/im;
+// Un script de remplissage vide souvent la base avant de la remplir : on lit le fichier lancé, ou le code donné en ligne.
+function scriptEfface(m) {
+  if (!SCRIPT.test(m.brut) || /\s--test\b/.test(m.brut)) return false;
+  if (/\s(?:-e|-c|--eval)\s/.test(m.brut)) return CODE_EFFACE.test(m.texte);
+  const f = m.args.find((a) => /\.(?:[cm]?[jt]s|py)$/i.test(a));
+  if (!f || /\.(?:test|spec)\./i.test(f)) return false;
+  return m.dossiers.some((d) => {
+    const p = path.resolve(d, f);
+    try { return trouverRacine(path.dirname(p)) && CODE_EFFACE.test(fs.readFileSync(p, 'utf8')); } catch { return false; }
+  });
+}
+function efface(m, tous) {
+  if (scriptEfface(m)) return true;
+  if (EFFACER.test(m.brut)) return true;
+  if (SQL_EFFACE.test(m.texte) && tous.some((x) => CLIENT_SQL.test(x.brut))) return true;
+  const cibles = m.texte.trim().split(/[\s,]+/).slice(1).map((c) => c.replace(/^["']|["']$/g, '')).filter((c) => c && !/^-|^\/[sqf]$/i.test(c));
+  if (SUPPRIMER_FICHIER.test(m.brut) && cibles.some((c) => PRECIEUX.test(c))) return true;
+  if (!SUPPRIMER.test(m.brut)) return false;
+  return !cibles.length || !cibles.every((c) => REFABRIQUE.test(c.replace(/[\\/]+$/, '').split(/[\\/]/).pop()));
+}
 // Un envoi se lance seul : on tolère seulement de changer de dossier et d'afficher, sans écrire de fichier.
 const NEUTRE = /^[\s({]*(?:cd|Set-Location|echo|tail|head)(?=\s|$)(?!.*(?:[<>`]|\$\())/is;
 
@@ -60,7 +108,7 @@ function morceaux(commande, cwd) {
       cibles.forEach((d) => vus.add(d));
     }
     const c = texte.match(/\bgit\S*\s+(?:-\S+\s+)*?-C\s+(\S+)/);
-    sortie.push({ texte: rendre(texte), brut: texte, dossiers: candidats().map((d) => (c ? resoudre(d, c[1]) : d)) });
+    sortie.push({ texte: rendre(texte), brut: texte, args: texte.trim().split(/\s+/).slice(1).map(rendre), dossiers: candidats().map((d) => (c ? resoudre(d, c[1]) : d)) });
   }
   return sortie;
 }
@@ -96,12 +144,16 @@ try {
       repondre('deny', `Pas de contrôle à jour pour ce code. Lance : node "${path.join(__dirname, 'controle.js')}" -- <commande des tests>, dans une commande séparée, puis recommence.`);
   }
   // Après tous les refus possibles, pour qu'un accord ne masque pas un refus.
+  const accords = [];
   for (const racine of aPublier) {
     const n = niveau(racine);
     if (n === null) repondre('deny', 'Le niveau (1, 2 ou 3) manque dans securite/cadrage.md. Termine le cadrage avec l\'utilisateur.');
     if (n === 3)
-      repondre('ask', 'Application de niveau 3 (données très sensibles). Aucune donnée réelle ne doit y entrer avant une vérification par un professionnel et l\'avis d\'un DPO ou d\'un juriste. Continuer ?');
+      accords.push('Application de niveau 3 (données très sensibles). Aucune donnée réelle ne doit y entrer avant une vérification par un professionnel et l\'avis d\'un DPO ou d\'un juriste.');
   }
+  if (racines(tous.filter((m) => efface(m, tous))).size)
+    accords.push('Cette commande efface ou écrase, sans retour possible. N\'acceptez que si vous savez ce qui va disparaître et qu\'une copie existe ailleurs. Dans le doute, refusez et demandez à Claude ce qui sera perdu.');
+  if (accords.length) repondre('ask', `${accords.join('\n')}\nContinuer ?`);
 } catch (e) {
   repondre('deny', `Le contrôle de sécurité n'a pas pu se faire (${e.message}). Règle ce problème avant de continuer.`);
 }

@@ -71,3 +71,12 @@ fs.writeFileSync(fichierControle(racine), JSON.stringify({ empreinte: depart, te
 console.log('\nCONTRÔLE PASSÉ pour le code actuel. Toute modification du code demande un nouveau contrôle.');
 for (const r of reserves) console.log(`RÉSERVE : ${r}`);
 for (const r of aRelire(racine)) console.log(`À RELIRE : ${r}`);
+// Dit ici, au moment où l'IA s'apprête à conclure : lue seulement dans le guide, cette étape était sautée.
+if (niveau(racine) !== 1)
+  console.log(`
+LOT PAS ENCORE TERMINÉ. Si ce lot touche aux accès, aux données ou aux envois, avant le bilan et le commit :
+1. lance un sous-agent neuf (outil Agent ou Task). Donne-lui securite/cadrage.md, la demande de l'utilisateur mot pour mot et la
+   liste des fichiers modifiés, pas tes conclusions. Demande-lui : comment lire ou modifier ce qui est interdit, avec la requête
+   exacte ; ce que l'utilisateur ne pourra pas faire alors qu'il l'a demandé ; ce qui abîmerait une base déjà remplie.
+2. essaie chaque piste sur l'application, corrige, relance ce contrôle.
+3. écris dans le bilan une ligne « Œil neuf » : ce qui a été trouvé, ou « pas fait » et pourquoi.`);

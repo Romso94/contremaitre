@@ -300,3 +300,48 @@ test('après un déplacement incertain, tous les dossiers possibles sont contrô
     assert.equal(decision(base, c), 'deny', c);
   assert.equal(decision(base, 'cd api && cd ../web && git push'), null, 'déplacement certain : seul le bon dossier compte');
 });
+
+test('un effacement sans retour demande un accord, le reste passe', () => {
+  const d = projet();
+  for (const c of ['npx prisma migrate reset --force', 'prisma db push --accept-data-loss', 'supabase db reset', 'git reset --hard HEAD~3', 'git clean -fdx',
+    'psql "$URL" -c "DROP TABLE clients"', 'psql -c "delete from devis"', 'echo "TRUNCATE clients" | psql', 'railway volume delete abc', 'heroku pg:reset DATABASE', 'aws s3 rm s3://factures --recursive',
+    'curl -X DELETE https://api.exemple.fr/volumes/1', 'curl -s -XDELETE https://api.exemple.fr/v/1', 'docker compose down -v', 'docker volume rm base', 'npm run db:reset', 'rm -rf donnees', 'rm -r node_modules sauvegardes', 'rm -rf .',
+    'Remove-Item -Recurse -Force .\\donnees', 'Remove-Item -Force "C:\\Mes documents\\appli\\data.db"', 'rm data.db', 'rm -f prisma/dev.db*', 'del sauvegarde.sql', 'rm .env', 'rm a.txt base.sqlite', 'bash -c "rm -rf uploads"', 'cd . && rm -rf uploads'])
+    assert.equal(decision(d, c), 'ask', c);
+  for (const c of ['rm -rf node_modules .next', 'rm -rf ./dist/', 'Remove-Item -Recurse -Force node_modules', 'rm notes.txt', 'rm .env.example', 'rm src/db.js', 'git reset HEAD a.js', 'git commit -m "drop table et reset --hard"',
+    'psql -c "DELETE FROM devis WHERE id = 3"', 'psql -c "select 1"', 'docker compose down', 'npm run dev', 'npm test', 'npm install --force', 'prisma migrate dev', 'curl https://exemple.fr/delete', 'grep -rf motifs.txt src', 'gh pr edit 3 --remove-label x'])
+    assert.equal(decision(d, c), null, c);
+  assert.equal(decision(projet(null), 'rm -rf donnees'), null, 'projet non cadré : jamais gêné');
+  assert.equal(decision(d, 'git push --force'), 'deny', 'un accord ne masque pas un refus');
+});
+
+test('le guide se rappelle tout seul dans un projet cadré, et se tait ailleurs', () => {
+  const rappel = (cwd) => spawnSync('node', [path.join(S, 'rappel.js')], { input: JSON.stringify({ cwd }), encoding: 'utf8' });
+  const d = projet();
+  fs.mkdirSync(path.join(d, 'src'));
+  assert.match(rappel(d).stdout, /contremaitre:appli/);
+  assert.match(rappel(path.join(d, 'src')).stdout, /contremaitre:appli/);
+  const r = rappel(projet(null));
+  assert.equal(r.stdout + r.stderr, '');
+});
+
+test('un script qui vide la base demande un accord, un script ordinaire passe', () => {
+  const d = projet();
+  fs.mkdirSync(path.join(d, 'mes scripts'));
+  ecrire(d, 'mes scripts/seed.js', "db.exec('DELETE FROM passages; DELETE FROM clients');");
+  ecrire(d, 'vide.py', 'os.remove("data.db")');
+  ecrire(d, 'serveur.js', "db.prepare('DELETE FROM devis WHERE id = ?').run(id);");
+  ecrire(d, 'a.test.js', "fs.rmSync(tmp)");
+  for (const c of ['node "mes scripts/seed.js"', `node "${path.join(d, 'mes scripts', 'seed.js')}"`, 'cd "mes scripts" && node seed.js', 'python vide.py', `node -e "db.exec('DROP TABLE clients')"`])
+    assert.equal(decision(d, c), 'ask', c);
+  for (const c of ['node serveur.js', 'node a.test.js', 'node --test', 'node absent.js', `node "${path.join(S, 'controle.js')}" -- npm test`, 'node -e "console.log(1)"'])
+    assert.equal(decision(d, c), null, c);
+});
+
+test('le contrôle réclame la relecture par un œil neuf, sauf au niveau 1', () => {
+  for (const [n, attendu] of [[1, false], [2, true], [3, true]]) {
+    const r = controle(projet(n), 'node', '-e', '0');
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(r.stdout.includes('Œil neuf'), attendu, `niveau ${n}`);
+  }
+});
