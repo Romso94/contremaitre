@@ -43,19 +43,24 @@ function morceaux(commande, cwd) {
   const sortie = [];
   let dossier = cwd;
   let incertain = false;
+  const vus = new Set([cwd]);
+  const candidats = () => (incertain ? [...vus] : [dossier]);
   for (const texte of plat.split(/[;&|\n]+/).filter((t) => t.trim())) {
     const interne = texte.match(/^\s*(?:\S*[\\/])?(?:bash|sh|zsh|pwsh|powershell)(?:\.exe)?\s.*?-(?:l?c|Command)\s+\x01(\d+)\x01/i);
     if (interne) {
-      for (const m of morceaux(textes[interne[1]], dossier)) sortie.push(incertain ? { ...m, dossiers: [...m.dossiers, cwd] } : m);
+      for (const d of candidats()) sortie.push(...morceaux(textes[interne[1]], d));
       continue;
     }
     const cd = texte.match(/^[\s({]*(?:cd|Set-Location)\s+(?:\/d\s+)?(\S+)/i);
-    // Cible incertaine (« cd - », variable, dossier pas encore créé) : on contrôle le dernier dossier connu et celui de départ.
-    const cible = cd && resoudre(dossier, cd[1]);
-    if (cible && fs.existsSync(cible)) dossier = cible;
-    else if (cible) incertain = true;
+    // Cible incertaine (« cd - », variable, dossier pas encore créé) : on contrôle ensuite tous les dossiers possibles.
+    if (cd) {
+      const cibles = candidats().map((d) => resoudre(d, cd[1])).filter((d) => fs.existsSync(d));
+      if (cibles.length) dossier = cibles[0];
+      else incertain = true;
+      cibles.forEach((d) => vus.add(d));
+    }
     const c = texte.match(/\bgit\S*\s+(?:-\S+\s+)*?-C\s+(\S+)/);
-    sortie.push({ texte: rendre(texte), brut: texte, dossiers: [c ? resoudre(dossier, c[1]) : dossier, ...(incertain ? [cwd] : [])] });
+    sortie.push({ texte: rendre(texte), brut: texte, dossiers: candidats().map((d) => (c ? resoudre(d, c[1]) : d)) });
   }
   return sortie;
 }

@@ -291,3 +291,12 @@ test('application qui ne se construit plus, ou jamais interrogée', () => {
   assert.equal(r.status, 0, r.stderr);
   assert.doesNotMatch(r.stdout, /aucun test n'envoie/);
 });
+
+test('après un déplacement incertain, tous les dossiers possibles sont contrôlés', () => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'dacim-'));
+  fs.mkdirSync(path.join(base, 'web'));
+  fs.renameSync(projet(), path.join(base, 'api'));
+  for (const c of ['cd web && cd - && cd api && git push', 'cd web && cd - && git -C api push', 'cd web && cd - && cd api && bash -c "git push"', 'cd api && cd ../web && cd - && git push'])
+    assert.equal(decision(base, c), 'deny', c);
+  assert.equal(decision(base, 'cd api && cd ../web && git push'), null, 'déplacement certain : seul le bon dossier compte');
+});
