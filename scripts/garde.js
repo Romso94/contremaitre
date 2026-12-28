@@ -7,10 +7,10 @@ const os = require('node:os');
 const path = require('node:path');
 const { trouverRacine, niveau, chercherSecrets, empreinte, fichierControle } = require('./commun.js');
 
-// Début d'une commande simple, éventuellement lancée par npx et compagnie.
-const DEBUT = String.raw`^[\s({]*(?:\w+=\S*\s+)*(?:(?:npx|bunx|pnpx|sudo|(?:npm|pnpm|yarn)\s+(?:dlx|exec))\s+(?:-\S+\s+)*)?`;
+// Début d'une commande simple, éventuellement précédée de mots du shell, de npx et compagnie, ou d'un chemin.
+const DEBUT = String.raw`^[\s({]*(?:(?:\w+=\S*|then|do|else|env|time|command|exec|sudo)\s+)*(?:(?:npx|bunx|pnpx|(?:npm|pnpm|yarn)\s+(?:dlx|exec))\s+(?:-\S+\s+)*)?(?:\S*[\\/])?`;
 const GIT = String.raw`git(?:\.exe)?(?:\s+(?:-[cC]\s+\S+|-\S+))*\s+`;
-const COMMIT = new RegExp(`${DEBUT}${GIT}commit\\b`);
+const COMMIT = new RegExp(`${DEBUT}${GIT}commit\\b`, 'i');
 const PUBLIER = new RegExp(`${DEBUT}(?:${[
   String.raw`${GIT}push\b`,
   String.raw`gh\s+repo\s+create\b.*--push`,
@@ -26,10 +26,32 @@ const PUBLIER = new RegExp(`${DEBUT}(?:${[
   String.raw`clasp\s+(?:push|deploy)\b`,
   String.raw`heroku\s+container:release\b`,
   String.raw`(?:scp|rsync)\s.*\w:`,
-].join('|')})`);
+].join('|')})`, 'i');
+// Ce qui peut accompagner un envoi dans la même commande sans changer le code contrôlé.
+const NEUTRE = new RegExp(`${DEBUT}(?:cd|Set-Location|echo|${GIT}(?:add|commit|status|log|remote|branch|fetch|diff)|(?:npm|pnpm|yarn|bun)\\s+(?:run\\s+)?build)(?=\\s|$)`, 'i');
 
-// Le texte entre guillemets (message de commit...) n'est pas une commande.
-const morceaux = (commande) => commande.replace(/"(?:\\.|[^"\\])*"|'[^']*'/g, 'Q').split(/[;&|\n]+/);
+// Découpe en commandes simples et suit le dossier de chacune. Le texte entre guillemets (message de commit...)
+// n'est pas une commande, sauf derrière bash -c ou powershell -Command.
+function morceaux(commande, cwd) {
+  const textes = [];
+  const rendre = (t) => t.replace(/\x01(\d+)\x01/g, (_, n) => textes[n]);
+  const resoudre = (base, p) => {
+    const q = rendre(p).replace(/^~(?=[\\/]|$)/, os.homedir());
+    return path.resolve(base, process.platform === 'win32' ? q.replace(/^\/([a-z])(?=\/|$)/i, '$1:/') : q);
+  };
+  const plat = commande.replace(/\\\r?\n/g, ' ').replace(/"((?:\\.|[^"\\])*)"|'([^']*)'/g, (_, a, b) => `\x01${textes.push(a ?? b) - 1}\x01`);
+  const sortie = [];
+  let dossier = cwd;
+  for (const texte of plat.split(/[;&|\n]+/).filter((t) => t.trim())) {
+    const interne = texte.match(/^\s*(?:\S*[\\/])?(?:bash|sh|zsh|pwsh|powershell)(?:\.exe)?\s.*?-(?:l?c|Command)\s+\x01(\d+)\x01/i);
+    if (interne) { sortie.push(...morceaux(textes[interne[1]], dossier)); continue; }
+    const cd = texte.match(/^[\s({]*(?:cd|Set-Location)\s+(?:\/d\s+)?(\S+)/i);
+    if (cd) dossier = resoudre(dossier, cd[1]);
+    const c = texte.match(/\bgit\S*\s+(?:-\S+\s+)*?-C\s+(\S+)/);
+    sortie.push({ texte, dossier: c ? resoudre(dossier, c[1]) : dossier });
+  }
+  return sortie;
+}
 
 function repondre(decision, raison) {
   process.stdout.write(JSON.stringify({
@@ -38,35 +60,29 @@ function repondre(decision, raison) {
   process.exit(0);
 }
 
-// « cd appli && git push » et « git -C appli push » visent un autre dossier que le dossier courant.
-function racineVisee(commande, cwd) {
-  const cibles = [...commande.matchAll(/(?:\bcd|\bSet-Location|\s-C)\s+(?:"([^"]+)"|'([^']+)'|([^\s;&|]+))/g)]
-    .map((m) => (m[1] ?? m[2] ?? m[3]))
-    .map((p) => p.replace(/^~(?=[\\/]|$)/, os.homedir()))
-    .map((p) => (process.platform === 'win32' ? p.replace(/^\/([a-z])\//i, '$1:/') : p));
-  for (const c of cibles.reverse()) {
-    const r = trouverRacine(path.resolve(cwd, c));
-    if (r) return r;
-  }
-  return trouverRacine(cwd);
-}
-
 const entree = JSON.parse(fs.readFileSync(0, 'utf8'));
 const commande = entree.tool_input?.command ?? '';
-const publier = morceaux(commande).some((m) => PUBLIER.test(m));
-if (!publier && !morceaux(commande).some((m) => COMMIT.test(m))) process.exit(0);
-const racine = racineVisee(commande, entree.cwd ?? process.cwd());
-if (!racine) process.exit(0);
+const tous = morceaux(commande, entree.cwd ?? process.cwd());
+const envois = tous.filter((m) => PUBLIER.test(m.texte));
+const racines = (l) => new Set(l.map((m) => trouverRacine(m.dossier)).filter(Boolean));
+const aPublier = racines(envois);
 
 try {
-  const secrets = chercherSecrets(racine);
-  if (secrets.length)
-    repondre('deny', `Secret trouvé, rien ne part :\n${secrets.join('\n')}\nSors-le du code, et s'il a déjà été envoyé quelque part, fais-le remplacer. Si c'est une fausse alerte, explique-le à l'utilisateur : lui seul peut lancer la commande dans son terminal.`);
-  if (publier) {
+  for (const racine of racines(tous.filter((m) => PUBLIER.test(m.texte) || COMMIT.test(m.texte)))) {
+    const publier = aPublier.has(racine);
+    const secrets = chercherSecrets(racine, publier);
+    if (secrets.length)
+      repondre('deny', `Secret trouvé, rien ne part :\n${secrets.join('\n')}\nSors-le du code, et s'il a déjà été envoyé quelque part, fais-le remplacer. Si c'est une fausse alerte, explique-le à l'utilisateur : lui seul peut lancer la commande dans son terminal.`);
+    if (!publier) continue;
+    if (tous.some((m) => !PUBLIER.test(m.texte) && !NEUTRE.test(m.texte)))
+      repondre('deny', 'Lance l\'envoi ou la mise en ligne dans une commande séparée : le reste de cette commande peut modifier le code après le contrôle.');
     let note = null;
     try { note = JSON.parse(fs.readFileSync(fichierControle(racine), 'utf8')); } catch { /* jamais contrôlé */ }
     if (note?.empreinte !== empreinte(racine))
       repondre('deny', `Pas de contrôle à jour pour ce code. Lance : node "${path.join(__dirname, 'controle.js')}" -- <commande des tests>, dans une commande séparée, puis recommence.`);
+  }
+  // Après tous les refus possibles, pour qu'un accord ne masque pas un refus.
+  for (const racine of aPublier) {
     const n = niveau(racine);
     if (n === null) repondre('deny', 'Le niveau (1, 2 ou 3) manque dans securite/cadrage.md. Termine le cadrage avec l\'utilisateur.');
     if (n === 3)

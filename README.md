@@ -45,7 +45,7 @@ N'y mettez pas de vraies données de clients pendant la construction : demandez 
   pas la vérification par quelqu'un d'extérieur, surtout avant d'y mettre des données de clients
 - Il ne vous rend pas conforme au RGPD
 - Il ne reconnaît pas toutes les formes de mots de passe, ni toutes les façons de mettre en ligne. Les blocages valent pour les commandes lancées par Claude Code, dans un projet déjà cadré. Ils ne voient pas ce
-  que vous lancez vous-même, ni les secrets déjà enregistrés dans l'historique du projet
+  que vous lancez vous-même, ni les secrets déjà envoyés dans l'historique du projet
 - Sans Node.js, les blocages ne fonctionnent pas
 
 ## Vos données

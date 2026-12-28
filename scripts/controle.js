@@ -15,9 +15,10 @@ const tests = mots.length > 1 ? mots.map((m) => (/\s/.test(m) ? `"${m}"` : m)).j
 if (!tests) echec('Commande de tests manquante. Exemple : node controle.js -- npm test');
 
 console.log('1/3 Secrets');
-let secrets, tous, dep;
+let secrets, tous, dep, depart;
 try {
-  secrets = chercherSecrets(racine);
+  depart = empreinte(racine);
+  secrets = chercherSecrets(racine, true);
   dep = depot(racine);
   tous = fichiers(dep);
 } catch (e) { echec(e.message); }
@@ -51,6 +52,9 @@ for (const nom of ['pyproject.toml', 'Pipfile', 'composer.json', 'Gemfile', 'go.
 console.log(`3/3 Tests : ${tests}`);
 if (spawnSync(tests, { cwd: racine, shell: true, stdio: 'inherit' }).status !== 0) echec('Les tests ne passent pas.');
 
-fs.writeFileSync(fichierControle(racine), JSON.stringify({ empreinte: empreinte(racine), tests, reserves, date: new Date().toISOString() }));
+// Seul le code vérifié depuis le début compte.
+if (empreinte(racine) !== depart)
+  echec('Des fichiers ont changé pendant le contrôle. Ranger dans .gitignore ce que les tests produisent, puis relancer.');
+fs.writeFileSync(fichierControle(racine), JSON.stringify({ empreinte: depart, tests, reserves, date: new Date().toISOString() }));
 console.log('\nCONTRÔLE PASSÉ pour le code actuel. Toute modification du code demande un nouveau contrôle.');
 for (const r of reserves) console.log(`RÉSERVE : ${r}`);

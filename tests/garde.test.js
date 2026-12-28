@@ -176,3 +176,47 @@ test('commande de tests avec espaces, et réserve quand rien n\'est vérifié', 
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /RÉSERVE.*pyproject/);
 });
+
+test('envoi mêlé à une modification, écritures détournées, plusieurs projets', () => {
+  const d = projet();
+  controle(d, 'node', '--version');
+  for (const c of ['git push', 'git add . && git commit -m "x" && git push origin main', 'npm run build && vercel --prod', 'GIT push'])
+    assert.equal(decision(d, c), null, c);
+  assert.equal(decision(d, 'echo 1 && sed -i s/a/b/ x.js && git push'), 'deny');
+  const e = projet();
+  for (const c of ['git \\\n push', 'bash -c "git push"', 'powershell -Command "git push"', 'env A=1 git push', '/usr/bin/git push', 'if true; then git push; fi'])
+    assert.equal(decision(e, c), 'deny', c);
+  assert.equal(decision(d, `git push && cd "${e}" && git push`), 'deny');
+  assert.equal(decision(d, `cd "${e}" && git push && cd "${d}"`), 'deny');
+});
+
+test('un secret resté dans un commit local bloque l\'envoi', () => {
+  const d = projet();
+  ecrire(d, 'a.js', FAUSSE);
+  G(d, 'add', '.'); G(d, 'commit', '-qm', '1');
+  ecrire(d, 'a.js', 'propre');
+  G(d, 'add', '.'); G(d, 'commit', '-qm', '2');
+  assert.equal(decision(d, 'git commit -m x'), null);
+  const r = garde(d, 'git push');
+  assert.match(r.permissionDecisionReason, /pas encore envoyé/);
+  assert.ok(!r.permissionDecisionReason.includes(FAUSSE));
+});
+
+test('exemptions étroites : Gemini à côté de Firebase, mots de passe contenant « secret »', () => {
+  const d = projet();
+  const cle = 'AIza' + 'a1'.repeat(17) + 'b';
+  for (const c of [`// firebase\nGEMINI_API_KEY=${cle}`, 'postgres://u:MonSecret2026@db.boutique.fr/x', 'postgres://u:$ecret2026!@db.boutique.fr/x']) {
+    ecrire(d, 'a.txt', c);
+    assert.equal(decision(d, 'git commit -m x'), 'deny', c);
+  }
+  ecrire(d, 'a.txt', `VITE_FIREBASE_API_KEY=${cle}\npostgres://u:your_password@db.exemple.fr/x`);
+  assert.equal(decision(d, 'git commit -m x'), null);
+});
+
+test('un fichier modifié pendant les tests invalide le contrôle', () => {
+  const d = projet();
+  ecrire(d, 't.js', "require('fs').writeFileSync('neuf.js', '1')");
+  const r = controle(d, 'node', 't.js');
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /changé pendant/);
+});

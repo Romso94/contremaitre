@@ -1,5 +1,5 @@
 // Fonctions partagées par garde.js (bloque) et controle.js (contrôle). Node seul, aucune dépendance.
-const { execFileSync } = require('node:child_process');
+const { execFileSync, spawnSync } = require('node:child_process');
 const { createHash } = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -43,7 +43,8 @@ function fichiers(dep) {
   }).sort();
 }
 
-const FACTICE = /^(?:x+|\*+|\.+|<.*|\$.*|\{.*|%.*|.*(?:password|passwd|motdepasse|mot_de_passe|changeme|change_me|example|exemple|secret|your|votre).*)$/i;
+// Valeurs d'exemple entières (« your_password », « <mdp> », « ${MDP} »), jamais un simple morceau de mot.
+const FACTICE = /^(?:x+|\*+|\.+|<[^>]*>|\$\{[^}]*\}|\$\w+|\{\{?[^}]*\}\}?|%\w+%|(?:(?:your|votre|my|mon|user|db|change|me|here|ici|example|exemple|password|passwd|motdepasse|mot_de_passe|pass|secret)[-_]?)+)$/i;
 const SCAN_TEST = /(?:^|\/)(?:tests?|__tests__|spec|e2e)\/|\.(?:test|spec)\.\w+$/i;
 
 // [nom, motif, filtre facultatif (correspondance, fichier, contenu) => vrai si c'est bien un secret]
@@ -59,7 +60,11 @@ const MOTIFS = [
   ['clé SendGrid', /\bSG\.[\w-]{16,}\.[\w-]{16,}/g],
   ['clé Brevo', /\bxkeysib-[\w-]{20,}/g],
   // Même forme pour une clé Gemini (secrète) et une clé web Firebase (publique par conception).
-  ['clé Google', /\bAIza[\w-]{35}/g, (m, f, contenu) => !/firebase/i.test(contenu)],
+  ['clé Google', /\bAIza[\w-]{35}/g, (m, f, contenu) => {
+    const autour = contenu.slice(Math.max(0, m.index - 200), m.index + 300);
+    const ligne = contenu.slice(contenu.lastIndexOf('\n', m.index) + 1, m.index);
+    return /gemini|genai|google_api/i.test(ligne) || !/firebase|authDomain/i.test(autour);
+  }],
   ['clé secrète Supabase', /\bsb_secret_[\w-]{16,}/g],
   ['clé service_role Supabase', /\beyJ[\w-]+\.(eyJ[\w-]+)\.[\w-]+/g, (m) => {
     try { return JSON.parse(Buffer.from(m[1], 'base64url').toString()).role === 'service_role'; } catch { return false; }
@@ -90,8 +95,8 @@ function analyser(f, contenu, trouves) {
 }
 
 // Ne renvoie jamais la valeur trouvée : elle finirait dans la conversation.
-// ponytail: pas l'historique git ; passer à gitleaks si le besoin apparaît.
-function chercherSecrets(racine) {
+// Avec « sortants », regarde aussi les commits pas encore envoyés. L'historique déjà en ligne n'est pas relu.
+function chercherSecrets(racine, sortants = false) {
   const dep = depot(racine);
   const trouves = new Set();
   const suivis = fichiers(dep);
@@ -106,6 +111,16 @@ function chercherSecrets(racine) {
     const avant = new Set();
     try { analyser(f, gitBrut(dep, 'show', `:${f}`), avant); } catch { continue; }
     for (const a of avant) trouves.add(`${a} (version préparée par git : relancer « git add »)`);
+  }
+  if (sortants && spawnSync('git', ['rev-parse', '-q', '--verify', 'HEAD'], { cwd: dep }).status === 0) {
+    const journal = git(dep, '-c', 'core.quotepath=false', 'log', '-p', '-U0', '--no-color', '--no-ext-diff', '--no-textconv', '--format=', 'HEAD', '--not', '--remotes');
+    for (const bloc of journal.split(/^diff --git /m)) {
+      const f = bloc.match(/^\+\+\+ "?b\/(.+?)"?\s*$/m)?.[1];
+      if (!f) continue;
+      const avant = new Set();
+      analyser(f, Buffer.from(bloc.split('\n').filter((l) => l[0] === '+' && !l.startsWith('+++ ')).map((l) => l.slice(1)).join('\n')), avant);
+      for (const a of avant) trouves.add(`${a.replace(/:\d+ : /, ' : ')} (dans un commit pas encore envoyé : le sortir de l'historique local et remplacer la clé)`);
+    }
   }
   return [...trouves];
 }
