@@ -4,7 +4,7 @@
   "owner": { "name": "DACIM", "url": "https://dacim.fr" },
   "plugins": [
     {
-      "name": "dacim",
+      "name": "contremaitre",
       "source": "./",
       "description": "Cadrer, découper et contrôler une application d'entreprise faite avec l'IA."
     }

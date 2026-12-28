@@ -141,6 +141,50 @@ function chercherSecrets(racine, sortants = false) {
   return [...trouves];
 }
 
+// Code souvent dangereux, à relire : signalé sans bloquer, car certains usages sont légitimes.
+// ponytail: quelques motifs, ligne par ligne ; pour une vraie analyse, semgrep ou une relecture humaine.
+const A_RELIRE = [
+  ['règle Firebase ouverte à tous', /allow\s+[\w\s,]+:\s*if\s+true\b/],
+  ['règle Supabase ouverte à tous', /\b(?:using|with\s+check)\s*\(\s*true\s*\)/i],
+  ['protection RLS désactivée', /disable\s+row\s+level\s+security/i],
+  ['texte affiché sans être neutralisé', /dangerouslySetInnerHTML|\bv-html\s*=|\.innerHTML\s*\+?=(?!=)|\|\s*safe\b|\{@html\b/],
+  ['code exécuté à partir d\'un texte', /(?<![\w.])eval\s*\(|\bnew\s+Function\s*\(|\bpickle\.loads?\s*\(|\bshell\s*=\s*True\b/],
+  ['requête SQL assemblée avec du texte', /(?:\bf["']|`)\s*(?:select\b.*\bfrom|insert\s+into|update\b.*\bset|delete\s+from)\b.*(?:\$\{|\{\w)|["']\s*(?:select\b.*\bfrom|insert\s+into|update\b.*\bset|delete\s+from)\b.*["']\s*\+/i],
+  ['tous les sites autorisés à appeler l\'application', /Access-Control-Allow-Origin["']?\s*[:,]\s*["']\*|\borigin\s*:\s*["']\*["']/i],
+  ['vérification du certificat coupée', /rejectUnauthorized\s*:\s*false|\bverify\s*=\s*False\b|NODE_TLS_REJECT_UNAUTHORIZED/],
+  ['hasard prévisible pour un secret', /(?:token|secret|session|password|mdp|jeton)\w*\s*[:=].*Math\.random/i],
+  ['mode de développement', /\bdebug\s*=\s*True\b/],
+  ['mot de passe de compte écrit dans le code', /\b(?:hash|hashSync|hashpw|generate_password_hash|make_password|password_hash)\s*\(\s*b?["'`]/],
+];
+// Dans les tests, un seul motif : la base ou la connexion remplacée par une fausse.
+const FAUX_TEST = [['test sur une fausse base ou une fausse connexion, il ne prouve pas que l\'accès est refusé',
+  /\b(?:vi|jest)\.(?:do)?mock\(\s*["'][^"']*(?:prisma|supabase|firebase|mongoose|drizzle|auth|session|\bdb\b|database)|@?\bpatch\(\s*["'][^"']*(?:\bdb\b|database|auth|session)/i]];
+
+function aRelire(racine) {
+  const dep = depot(racine);
+  const vus = [];
+  for (const f of fichiers(dep)) {
+    if (!/\.(?:[cm]?[jt]sx?|vue|svelte|astro|html?|py|php|rb|sql|rules|jinja2?|ejs)$/i.test(f)) continue;
+    texte(fs.readFileSync(path.join(dep, f))).split('\n').forEach((ligne, i) => {
+      if (ligne.length > 2000) return; // code minifié
+      for (const [nom, motif] of SCAN_TEST.test(f) ? FAUX_TEST : A_RELIRE) if (motif.test(ligne)) vus.push(`${f}:${i + 1} : ${nom}`);
+    });
+  }
+  return vus;
+}
+
+// Une base ou une connexion remplacée par une fausse, et aucun test qui envoie une vraie requête : les accès ne sont pas testés.
+// ponytail: reconnaît les façons courantes d'envoyer une requête ; un simple appel suffit, la qualité du test reste à relire.
+const VRAIE_REQUETE = /\bfetch\s*\(|\bsupertest\b|\.inject\s*\(|\.goto\s*\(|\baxios\b|\bTestClient\b|\btest_client\b|\b(?:requests|httpx)\.\w+\s*\(|\bself\.client\.\w+\s*\(/;
+// Renvoie { faux: tests sur du faux sans vraie requête, requete: au moins un test envoie une vraie requête }.
+function accesNonTestes(racine) {
+  const dep = depot(racine);
+  const tests = fichiers(dep).filter((f) => SCAN_TEST.test(f) && /\.(?:[cm]?[jt]sx?|py)$/i.test(f))
+    .map((f) => [f, texte(fs.readFileSync(path.join(dep, f)))]);
+  const requete = tests.some(([, t]) => VRAIE_REQUETE.test(t));
+  return { requete, faux: requete ? [] : tests.filter(([, t]) => FAUX_TEST[0][1].test(t)).map(([f]) => f) };
+}
+
 // Empreinte du code : si un fichier change après le contrôle, le contrôle ne vaut plus.
 // Le cadrage n'en fait pas partie : on le met à jour à chaque fin de lot, et le niveau est relu à chaque fois.
 function empreinte(racine) {
@@ -154,4 +198,4 @@ function empreinte(racine) {
 
 const fichierControle = (racine) => path.resolve(racine, git(racine, 'rev-parse', '--git-path', 'dacim-controle.json').trim());
 
-module.exports = { CADRAGE, trouverRacine, niveau, depot, fichiers, chercherSecrets, empreinte, fichierControle };
+module.exports = { CADRAGE, trouverRacine, niveau, depot, fichiers, chercherSecrets, aRelire, accesNonTestes, empreinte, fichierControle };

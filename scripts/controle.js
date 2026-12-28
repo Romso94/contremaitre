@@ -3,7 +3,7 @@
 const { spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
-const { CADRAGE, trouverRacine, depot, fichiers, chercherSecrets, empreinte, fichierControle } = require('./commun.js');
+const { CADRAGE, trouverRacine, niveau, depot, fichiers, chercherSecrets, aRelire, accesNonTestes, empreinte, fichierControle } = require('./commun.js');
 
 const echec = (msg) => { console.error(`\nCONTRÔLE REFUSÉ\n${msg}`); process.exit(1); };
 
@@ -14,7 +14,7 @@ const mots = i > 0 ? process.argv.slice(i + 1) : [];
 const tests = mots.length > 1 ? mots.map((m) => (/\s/.test(m) ? `"${m}"` : m)).join(' ') : (mots[0] ?? '');
 if (!tests) echec('Commande de tests manquante. Exemple : node controle.js -- npm test');
 
-console.log('1/3 Secrets');
+console.log('1/4 Secrets');
 let secrets, tous, dep, depart;
 try {
   depart = empreinte(racine);
@@ -24,7 +24,7 @@ try {
 } catch (e) { echec(e.message); }
 if (secrets.length) echec(secrets.join('\n'));
 
-console.log('2/3 Dépendances');
+console.log('2/4 Dépendances');
 const reserves = [];
 const dossiers = (nom) => tous.filter((f) => path.basename(f) === nom).map((f) => path.dirname(f));
 const verrous = dossiers('package-lock.json');
@@ -49,12 +49,25 @@ else
 for (const nom of ['pyproject.toml', 'Pipfile', 'composer.json', 'Gemfile', 'go.mod', 'pom.xml'])
   if (dossiers(nom).length) reserves.push(`dépendances de ${nom} non contrôlées`);
 
-console.log(`3/3 Tests : ${tests}`);
+console.log('3/4 Construction');
+// Des tests au vert n'empêchent pas une application de ne plus se construire.
+let paquet;
+try { paquet = JSON.parse(fs.readFileSync(path.join(racine, 'package.json'), 'utf8')); } catch { /* pas un projet Node */ }
+if (paquet?.scripts?.build && spawnSync('npm run build', { cwd: racine, shell: true, stdio: 'inherit' }).status !== 0)
+  echec('L\'application ne se construit pas : elle ne pourrait pas être mise en ligne (voir ci-dessus).');
+
+console.log(`4/4 Tests : ${tests}`);
+const { faux, requete } = accesNonTestes(racine);
+if (!faux.length && !requete && niveau(racine) !== 1)
+  reserves.push('aucun test n\'envoie de vraie requête à l\'application : les accès interdits ne sont pas prouvés');
+if (faux.length)
+  echec(`Les accès ne sont pas vraiment testés : la base ou la connexion est remplacée par une fausse dans ${faux.join(', ')}, et aucun test n'envoie de vraie requête.\nLancer l'application sur une base d'essai, se connecter avec de vrais comptes d'essai, et vérifier les refus.`);
 if (spawnSync(tests, { cwd: racine, shell: true, stdio: 'inherit' }).status !== 0) echec('Les tests ne passent pas.');
 
 // Seul le code vérifié depuis le début compte.
 if (empreinte(racine) !== depart)
-  echec('Des fichiers ont changé pendant le contrôle. Ranger dans .gitignore ce que les tests produisent, puis relancer.');
+  echec('Des fichiers ont changé pendant le contrôle. Ranger dans .gitignore ce que la construction ou les tests produisent, puis relancer.');
 fs.writeFileSync(fichierControle(racine), JSON.stringify({ empreinte: depart, tests, reserves, date: new Date().toISOString() }));
 console.log('\nCONTRÔLE PASSÉ pour le code actuel. Toute modification du code demande un nouveau contrôle.');
 for (const r of reserves) console.log(`RÉSERVE : ${r}`);
+for (const r of aRelire(racine)) console.log(`À RELIRE : ${r}`);

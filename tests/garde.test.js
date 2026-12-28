@@ -252,3 +252,42 @@ test('envoi : .env d\'un ancien commit, autre branche, fusion, deuxième dépôt
   G(c, 'remote', 'add', 'autre', distant + '-2');
   refuse(c);
 });
+
+test('dossier introuvable au milieu : dernier dossier connu et départ contrôlés', () => {
+  const d = projet();
+  assert.equal(decision(os.tmpdir(), `cd "${d}" && cd "$INCONNU" && git push`), 'deny');
+  const ailleurs = fs.mkdtempSync(path.join(os.tmpdir(), 'dacim-'));
+  assert.equal(decision(d, `cd "${ailleurs}" && cd - && bash -c "git push"`), 'deny', 'même derrière bash -c');
+});
+
+test('code à relire signalé sans bloquer, usages voisins ignorés', () => {
+  const d = projet();
+  const mauvais = ['allow read, write: if true;', 'create policy p on t using (true);', 'el.innerHTML = nom', 'eval(texte)',
+    'db.query(`SELECT * FROM t WHERE id = ${id}`)', 'cur.execute(f"select * from t where id={id}")', '"SELECT * FROM t WHERE n=" + nom',
+    "cors({ origin: '*' })", 'const token = Math.random()', 'rejectUnauthorized: false', 'app.run(debug=True)',
+    'await bcrypt.hash("Bonjour1!", 12)'];
+  ecrire(d, 'a.js', mauvais.join('\n'));
+  ecrire(d, 'b.js', ['allow read: if request.auth != null;', 'using (auth.uid() = id)', 'el.textContent = nom', 'model.eval()', 'retrieval(texte)',
+    "db.query('SELECT * FROM t WHERE id = ?', [id])", 'const x = Math.random()', 'bcrypt.hash(saisie, 12)', 'if (el.innerHTML === "") {}', '`Select a file ${nom}`'].join('\n'));
+  ecrire(d, 'c.test.js', ['vi.mock("@/lib/prisma", () => ({}))', 'vi.mock("./meteo")', 'el.innerHTML = nom'].join('\n'));
+  assert.match(controle(d, 'node', '--version').stderr, /pas vraiment testés.*c\.test\.js/, 'fausse base et aucune requête : refusé');
+  ecrire(d, 'd.test.js', "await fetch(base + '/clients')");
+  const r = controle(d, 'node', '--version');
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /c\.test\.js:1 : test sur une fausse/);
+  assert.doesNotMatch(r.stdout, /c\.test\.js:[23]/);
+  for (let i = 1; i <= mauvais.length; i++) assert.match(r.stdout, new RegExp(`À RELIRE : a\\.js:${i} :`), mauvais[i - 1]);
+  assert.doesNotMatch(r.stdout, /b\.js/);
+});
+
+test('application qui ne se construit plus, ou jamais interrogée', () => {
+  const d = projet();
+  assert.match(controle(d, 'node', '--version').stdout, /RÉSERVE : aucun test n'envoie/);
+  ecrire(d, 'package.json', JSON.stringify({ name: 'x', scripts: { build: 'node -e "process.exit(1)"' } }));
+  assert.match(controle(d, 'node', '--version').stderr, /ne se construit pas/);
+  ecrire(d, 'package.json', JSON.stringify({ name: 'x', scripts: { build: 'node --version' } }));
+  ecrire(d, 'a.test.js', "await fetch(base)");
+  const r = controle(d, 'node', '--version');
+  assert.equal(r.status, 0, r.stderr);
+  assert.doesNotMatch(r.stdout, /aucun test n'envoie/);
+});

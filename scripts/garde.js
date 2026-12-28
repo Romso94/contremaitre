@@ -42,15 +42,20 @@ function morceaux(commande, cwd) {
   const plat = commande.replace(/\\\r?\n/g, ' ').replace(/\d?>&\d|\d?>\s*(?:\/dev\/null|\$null)/g, ' ').replace(/"((?:\\.|[^"\\])*)"|'([^']*)'/g, (_, a, b) => `\x01${textes.push(a ?? b) - 1}\x01`);
   const sortie = [];
   let dossier = cwd;
+  let incertain = false;
   for (const texte of plat.split(/[;&|\n]+/).filter((t) => t.trim())) {
     const interne = texte.match(/^\s*(?:\S*[\\/])?(?:bash|sh|zsh|pwsh|powershell)(?:\.exe)?\s.*?-(?:l?c|Command)\s+\x01(\d+)\x01/i);
-    if (interne) { sortie.push(...morceaux(textes[interne[1]], dossier)); continue; }
+    if (interne) {
+      for (const m of morceaux(textes[interne[1]], dossier)) sortie.push(incertain ? { ...m, dossiers: [...m.dossiers, cwd] } : m);
+      continue;
+    }
     const cd = texte.match(/^[\s({]*(?:cd|Set-Location)\s+(?:\/d\s+)?(\S+)/i);
-    if (cd) dossier = resoudre(dossier, cd[1]);
-    // Cible incertaine (« cd - », variable, dossier pas encore créé) : on revient au dossier de départ.
-    if (!fs.existsSync(dossier)) dossier = cwd;
+    // Cible incertaine (« cd - », variable, dossier pas encore créé) : on contrôle le dernier dossier connu et celui de départ.
+    const cible = cd && resoudre(dossier, cd[1]);
+    if (cible && fs.existsSync(cible)) dossier = cible;
+    else if (cible) incertain = true;
     const c = texte.match(/\bgit\S*\s+(?:-\S+\s+)*?-C\s+(\S+)/);
-    sortie.push({ texte: rendre(texte), brut: texte, dossier: c ? resoudre(dossier, c[1]) : dossier });
+    sortie.push({ texte: rendre(texte), brut: texte, dossiers: [c ? resoudre(dossier, c[1]) : dossier, ...(incertain ? [cwd] : [])] });
   }
   return sortie;
 }
@@ -68,7 +73,7 @@ const tous = morceaux(commande, entree.cwd ?? process.cwd());
 const envois = tous.filter((m) => PUBLIER.test(m.brut));
 // Un sous-shell « (cd x) » ne déplace pas la suite : dans ce cas, le dossier de départ est contrôlé aussi.
 const depart = commande.includes('(') ? [entree.cwd ?? process.cwd()] : [];
-const racines = (l) => new Set((l.length ? [...l.map((m) => m.dossier), ...depart] : []).map(trouverRacine).filter(Boolean));
+const racines = (l) => new Set((l.length ? [...l.flatMap((m) => m.dossiers), ...depart] : []).map(trouverRacine).filter(Boolean));
 const aPublier = racines(envois);
 
 try {
