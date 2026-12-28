@@ -31,7 +31,7 @@ const PUBLIER = new RegExp(`${DEBUT}(?:${[
 // Ce qui efface sans retour : base remise à zéro, service supprimé, historique ou dossier écrasé.
 // ponytail: liste des commandes courantes, et lecture du seul script lancé ; un effacement plus caché ou par un serveur MCP passe.
 const EFFACER = new RegExp(`${DEBUT}(?:${[
-  String.raw`${GIT}(?:push\s(?:.*\s)?(?:--force\S*|-f)(?=\s|$)|reset\s.*--hard\b|clean\s.*-\w*f)`,
+  String.raw`${GIT}(?:push\s(?:.*\s)?(?:--(?:force|delete|mirror|prune)\S*|-\w*[fd]\w*|[+:]\S+)(?=\s|$)|reset\s.*--hard\b|clean\s.*-\w*f)`,
   String.raw`prisma\s+(?:migrate\s+reset|db\s+push\s.*--(?:force-reset|accept-data-loss))\b`,
   String.raw`(?:php\s+)?artisan\s+(?:migrate:(?:fresh|refresh|reset)|db:wipe)\b`,
   String.raw`(?:rails|rake)\s+db:(?:drop|reset)\b`,
@@ -61,8 +61,9 @@ function scriptEfface(m) {
   if (/\s(?:-e|-c|--eval)\s/.test(m.brut)) return CODE_EFFACE.test(m.texte);
   const f = m.args.find((a) => /\.(?:[cm]?[jt]s|py)$/i.test(a));
   if (!f || /\.(?:test|spec)\./i.test(f)) return false;
-  return m.dossiers.some((d) => {
-    const p = path.resolve(d, f);
+  // Écrit puis lancé dans la même commande : le fichier n'existe pas encore, son code est dans la commande.
+  if (CODE_EFFACE.test(commande)) return true;
+  return m.chemins(f).some((p) => {
     try { return trouverRacine(path.dirname(p)) && CODE_EFFACE.test(fs.readFileSync(p, 'utf8')); } catch { return false; }
   });
 }
@@ -70,10 +71,10 @@ function efface(m, tous) {
   if (scriptEfface(m)) return true;
   if (EFFACER.test(m.brut)) return true;
   if (SQL_EFFACE.test(m.texte) && tous.some((x) => CLIENT_SQL.test(x.brut))) return true;
-  const cibles = m.texte.trim().split(/[\s,]+/).slice(1).map((c) => c.replace(/^["']|["']$/g, '')).filter((c) => c && !/^-|^\/[sqf]$/i.test(c));
+  const cibles = m.args.flatMap((a) => a.split(',')).filter((c) => c && !/^-|^\/[sqf]$/i.test(c));
   if (SUPPRIMER_FICHIER.test(m.brut) && cibles.some((c) => PRECIEUX.test(c))) return true;
   if (!SUPPRIMER.test(m.brut)) return false;
-  return !cibles.length || !cibles.every((c) => REFABRIQUE.test(c.replace(/[\\/]+$/, '').split(/[\\/]/).pop()));
+  return !cibles.length || !cibles.every((c) => REFABRIQUE.test(c.replace(/[\\/]+$/, '').split(/[\\/]/).pop()) && m.chemins(c).every(trouverRacine));
 }
 // Un envoi se lance seul : on tolère seulement de changer de dossier et d'afficher, sans écrire de fichier.
 const NEUTRE = /^[\s({]*(?:cd|Set-Location|echo|tail|head)(?=\s|$)(?!.*(?:[<>`]|\$\())/is;
@@ -108,7 +109,8 @@ function morceaux(commande, cwd) {
       cibles.forEach((d) => vus.add(d));
     }
     const c = texte.match(/\bgit\S*\s+(?:-\S+\s+)*?-C\s+(\S+)/);
-    sortie.push({ texte: rendre(texte), brut: texte, args: texte.trim().split(/\s+/).slice(1).map(rendre), dossiers: candidats().map((d) => (c ? resoudre(d, c[1]) : d)) });
+    const dossiers = candidats().map((d) => (c ? resoudre(d, c[1]) : d));
+    sortie.push({ texte: rendre(texte), brut: texte, args: texte.trim().split(/\s+/).slice(1).map(rendre), dossiers, chemins: (p) => dossiers.map((d) => resoudre(d, p)) });
   }
   return sortie;
 }
@@ -151,7 +153,9 @@ try {
     if (n === 3)
       accords.push('Application de niveau 3 (données très sensibles). Aucune donnée réelle ne doit y entrer avant une vérification par un professionnel et l\'avis d\'un DPO ou d\'un juriste.');
   }
-  if (racines(tous.filter((m) => efface(m, tous))).size)
+  // Le projet visé peut être ailleurs que le dossier courant : « rm -rf mon-appli » depuis le dossier du dessus.
+  const effacements = tous.filter((m) => efface(m, tous));
+  if (racines(effacements).size || effacements.some((m) => m.args.flatMap((a) => a.split(',')).some((a) => m.chemins(a).some(trouverRacine))))
     accords.push('Cette commande efface ou écrase, sans retour possible. N\'acceptez que si vous savez ce qui va disparaître et qu\'une copie existe ailleurs. Dans le doute, refusez et demandez à Claude ce qui sera perdu.');
   if (accords.length) repondre('ask', `${accords.join('\n')}\nContinuer ?`);
 } catch (e) {

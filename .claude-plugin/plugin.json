@@ -1,6 +1,6 @@
 {
   "name": "contremaitre",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Cadrer, découper et contrôler une application d'entreprise faite avec l'IA : questions sur les données et les accès, lots, contrôles avant mise en ligne.",
   "author": { "name": "DACIM", "url": "https://dacim.fr" },
   "license": "MIT"

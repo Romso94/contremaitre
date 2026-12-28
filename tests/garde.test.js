@@ -345,3 +345,31 @@ test('le contrôle réclame la relecture par un œil neuf, sauf au niveau 1', ()
     assert.equal(r.stdout.includes('Œil neuf'), attendu, `niveau ${n}`);
   }
 });
+
+test('un effacement est vu depuis le dossier du dessus, et un nom de dossier refabriqué ne suffit pas hors du projet', () => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'dacim-'));
+  const d = path.join(base, 'appli');
+  fs.renameSync(projet(), d);
+  ecrire(d, 'seed.js', "db.exec('DELETE FROM clients')");
+  for (const c of ['rm -rf appli', 'rm -rf ./appli/donnees', `rm -rf "${d}"`, 'rm appli/data.db', 'node appli/seed.js', 'Remove-Item -Recurse -Force appli'])
+    assert.equal(decision(base, c), 'ask', c);
+  for (const c of ['rm -rf appli/node_modules', 'rm -rf autre', 'rm autre.db'])
+    assert.equal(decision(base, c), null, c);
+  assert.equal(decision(d, 'rm -rf ../sauvegardes/build'), 'ask');
+  assert.equal(decision(d, 'rm -rf node_modules, dist'), null);
+});
+
+test('un script écrit puis lancé dans la même commande demande un accord', () => {
+  const d = projet();
+  assert.equal(decision(d, "cat > vide.js <<'FIN'\ndb.exec('DELETE FROM clients');\nFIN\nnode vide.js"), 'ask');
+  assert.equal(decision(d, "cat > lit.js <<'FIN'\ndb.exec('SELECT 1');\nFIN\nnode lit.js"), null);
+});
+
+test('un envoi qui écrase ou supprime demande un accord, même après un contrôle réussi', () => {
+  const d = projet();
+  assert.equal(controle(d, 'node', '--version').status, 0);
+  for (const c of ['git push --force', 'git push -f', 'git push -uf origin main', 'git push --force-with-lease', 'git push origin +main', 'git push origin :main', 'git push -d origin main', 'git push origin --delete main', 'git push --mirror', 'git push --prune origin'])
+    assert.equal(decision(d, c), 'ask', c);
+  for (const c of ['git push', 'git push -u origin main', 'git push --follow-tags', 'git push origin main:main', 'git push origin feat-d'])
+    assert.equal(decision(d, c), null, c);
+});
