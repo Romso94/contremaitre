@@ -1,0 +1,12 @@
+{
+  "name": "dacim",
+  "description": "Les outils de DACIM pour les entreprises qui créent leurs applications avec l'IA.",
+  "owner": { "name": "DACIM", "url": "https://dacim.fr" },
+  "plugins": [
+    {
+      "name": "dacim",
+      "source": "./",
+      "description": "Cadrer, découper et contrôler une application d'entreprise faite avec l'IA."
+    }
+  ]
+}

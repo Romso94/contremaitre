@@ -1,0 +1,126 @@
+// Fonctions partagées par garde.js (bloque) et controle.js (contrôle). Node seul, aucune dépendance.
+const { execFileSync } = require('node:child_process');
+const { createHash } = require('node:crypto');
+const fs = require('node:fs');
+const path = require('node:path');
+
+// Windows : ne jamais lancer un git.exe ou un npm.cmd déposé dans le projet.
+process.env.NoDefaultCurrentDirectoryInExePath = '1';
+
+// Un projet est suivi quand ce fichier existe : ailleurs, le plugin ne bloque rien.
+const CADRAGE = 'securite/cadrage.md';
+
+function trouverRacine(depart) {
+  for (let d = path.resolve(depart); ; d = path.dirname(d)) {
+    if (fs.existsSync(path.join(d, CADRAGE))) return d;
+    if (d === path.dirname(d)) return null;
+  }
+}
+
+function niveau(racine) {
+  const m = fs.readFileSync(path.join(racine, CADRAGE), 'utf8').match(/^niveau\s*:\s*([123])\b/im);
+  return m ? Number(m[1]) : null;
+}
+
+const gitBrut = (dossier, ...args) =>
+  execFileSync('git', ['-c', 'core.fsmonitor=false', ...args], { cwd: dossier, maxBuffer: 1 << 28, stdio: ['ignore', 'pipe', 'pipe'] });
+const git = (...a) => gitBrut(...a).toString('utf8');
+const liste = (...a) => git(...a).split('\0').filter(Boolean);
+
+// Le dépôt git entier, même si l'application n'en occupe qu'un sous-dossier : c'est lui qui part.
+function depot(racine) {
+  try { return path.resolve(git(racine, 'rev-parse', '--show-toplevel').trim()); } catch {
+    throw new Error('pas de dépôt git ici : lancer « git init » seul, puis recommencer');
+  }
+}
+
+// Tout ce que git enverrait : fichiers suivis et nouveaux, sauf ceux de .gitignore.
+function fichiers(dep) {
+  return [...new Set(liste(dep, 'ls-files', '-co', '--exclude-standard', '-z'))].filter((f) => {
+    const s = fs.statSync(path.join(dep, f), { throwIfNoEntry: false });
+    if (s?.isDirectory()) throw new Error(`dépôt git imbriqué dans ${f} : son contenu échappe au contrôle, garder un seul dépôt`);
+    return s?.isFile();
+  }).sort();
+}
+
+const FACTICE = /^(?:x+|\*+|\.+|<.*|\$.*|\{.*|%.*|.*(?:password|passwd|motdepasse|mot_de_passe|changeme|change_me|example|exemple|secret|your|votre).*)$/i;
+const SCAN_TEST = /(?:^|\/)(?:tests?|__tests__|spec|e2e)\/|\.(?:test|spec)\.\w+$/i;
+
+// [nom, motif, filtre facultatif (correspondance, fichier, contenu) => vrai si c'est bien un secret]
+const MOTIFS = [
+  ['clé privée', /-----BEGIN (?:[A-Z]+ )*PRIVATE KEY-----(?:\\n|\s)*[A-Za-z0-9+/]{40}/g],
+  ['clé AWS', /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g, (m) => !m[0].endsWith('EXAMPLE')],
+  ['clé Anthropic', /\bsk-ant-[\w-]{20,}/g],
+  ['clé OpenAI', /\bsk-(?=[\w-]*\d)(?=[\w-]*[A-Z])[\w-]{32,}/g],
+  ['clé Stripe', /\b[sr]k_live_[A-Za-z0-9]{16,}/g],
+  ['jeton GitHub', /\b(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_\w{50,})/g],
+  ['jeton GitLab', /\bglpat-[\w-]{20,}/g],
+  ['jeton Slack', /\bxox[abprs]-[A-Za-z0-9-]{20,}/g],
+  ['clé SendGrid', /\bSG\.[\w-]{16,}\.[\w-]{16,}/g],
+  ['clé Brevo', /\bxkeysib-[\w-]{20,}/g],
+  // Même forme pour une clé Gemini (secrète) et une clé web Firebase (publique par conception).
+  ['clé Google', /\bAIza[\w-]{35}/g, (m, f, contenu) => !/firebase/i.test(contenu)],
+  ['clé secrète Supabase', /\bsb_secret_[\w-]{16,}/g],
+  ['clé service_role Supabase', /\beyJ[\w-]+\.(eyJ[\w-]+)\.[\w-]+/g, (m) => {
+    try { return JSON.parse(Buffer.from(m[1], 'base64url').toString()).role === 'service_role'; } catch { return false; }
+  }],
+  // Un hôte sans point (localhost, db, postgres) est une base locale ou Docker.
+  ['mot de passe de base de données',
+    /\b(?:postgres(?:ql)?|mysql|mariadb|mongodb(?:\+srv)?|rediss?):\/\/[^\s:@/'"]*:([^\s@'"]+)@([^\s:/'"?]+)/g,
+    (m) => !FACTICE.test(m[1]) && m[2].includes('.') && m[2] !== '127.0.0.1'],
+  ['mot de passe de base de données', /\bPassword=([^;"'\s]{6,});/gi, (m) => !FACTICE.test(m[1])],
+  // ponytail: exige un chiffre, pour ne pas bloquer les libellés d'écran ; un mot de passe sans chiffre passe.
+  ['mot de passe écrit dans le code',
+    /(?:password|passwd|pwd|pass|secret|mot_?de_?passe|mdp)["']?\s*[:=]\s*(["'])((?=[^"'\s]*\d)[^"'\s]{8,})\1/gi,
+    (m, f) => !SCAN_TEST.test(f) && !FACTICE.test(m[2])],
+  ['secret exposé au navigateur',
+    /\b(?:NEXT_PUBLIC|VITE|REACT_APP|EXPO_PUBLIC|NUXT_PUBLIC)_\w*(?:SECRET|SERVICE_ROLE|PRIVATE_KEY)\w*/g],
+];
+
+function texte(contenu) {
+  if (contenu[0] === 0xff && contenu[1] === 0xfe) return contenu.toString('utf16le'); // « > » de Windows PowerShell
+  return contenu.subarray(0, 8000).includes(0) ? '' : contenu.toString('utf8');
+}
+
+function analyser(f, contenu, trouves) {
+  const t = texte(contenu);
+  for (const [nom, motif, filtre] of MOTIFS)
+    for (const m of t.matchAll(motif))
+      if (!filtre || filtre(m, f, t)) trouves.add(`${f}:${t.slice(0, m.index).split('\n').length} : ${nom}`);
+}
+
+// Ne renvoie jamais la valeur trouvée : elle finirait dans la conversation.
+// ponytail: pas l'historique git ; passer à gitleaks si le besoin apparaît.
+function chercherSecrets(racine) {
+  const dep = depot(racine);
+  const trouves = new Set();
+  const suivis = fichiers(dep);
+  for (const f of suivis) {
+    const nom = path.basename(f);
+    if (/^\.env(\..+)?$/.test(nom) && !/\.(example|exemple|sample|template)$/.test(nom))
+      trouves.add(`${f} : fichier de secrets absent de .gitignore, ou déjà suivi par git`);
+    analyser(f, fs.readFileSync(path.join(dep, f)), trouves);
+  }
+  // Un commit envoie la version préparée par « git add », qui peut différer du fichier sur le disque.
+  for (const f of new Set(liste(dep, 'diff', '--name-only', '-z'))) {
+    const avant = new Set();
+    try { analyser(f, gitBrut(dep, 'show', `:${f}`), avant); } catch { continue; }
+    for (const a of avant) trouves.add(`${a} (version préparée par git : relancer « git add »)`);
+  }
+  return [...trouves];
+}
+
+// Empreinte du code : si un fichier change après le contrôle, le contrôle ne vaut plus.
+// Le cadrage n'en fait pas partie : on le met à jour à chaque fin de lot, et le niveau est relu à chaque fois.
+function empreinte(racine) {
+  const dep = depot(racine);
+  const h = createHash('sha256');
+  for (const f of fichiers(dep))
+    if (path.resolve(dep, f) !== path.resolve(racine, CADRAGE))
+      h.update(f + '\0').update(createHash('sha256').update(fs.readFileSync(path.join(dep, f))).digest());
+  return h.digest('hex');
+}
+
+const fichierControle = (racine) => path.resolve(racine, git(racine, 'rev-parse', '--git-path', 'dacim-controle.json').trim());
+
+module.exports = { CADRAGE, trouverRacine, niveau, depot, fichiers, chercherSecrets, empreinte, fichierControle };

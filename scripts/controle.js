@@ -1,0 +1,56 @@
+// Contrôle d'un lot : secrets, dépendances, tests. Usage : node controle.js -- npm test
+// S'il passe, il note l'empreinte du code ; garde.js l'exige avant un envoi ou une mise en ligne.
+const { spawnSync } = require('node:child_process');
+const fs = require('node:fs');
+const path = require('node:path');
+const { CADRAGE, trouverRacine, depot, fichiers, chercherSecrets, empreinte, fichierControle } = require('./commun.js');
+
+const echec = (msg) => { console.error(`\nCONTRÔLE REFUSÉ\n${msg}`); process.exit(1); };
+
+const racine = trouverRacine(process.cwd());
+if (!racine) echec(`Aucun ${CADRAGE} ici : l'application n'est pas encore cadrée.`);
+const i = process.argv.indexOf('--');
+const mots = i > 0 ? process.argv.slice(i + 1) : [];
+const tests = mots.length > 1 ? mots.map((m) => (/\s/.test(m) ? `"${m}"` : m)).join(' ') : (mots[0] ?? '');
+if (!tests) echec('Commande de tests manquante. Exemple : node controle.js -- npm test');
+
+console.log('1/3 Secrets');
+let secrets, tous, dep;
+try {
+  secrets = chercherSecrets(racine);
+  dep = depot(racine);
+  tous = fichiers(dep);
+} catch (e) { echec(e.message); }
+if (secrets.length) echec(secrets.join('\n'));
+
+console.log('2/3 Dépendances');
+const reserves = [];
+const dossiers = (nom) => tous.filter((f) => path.basename(f) === nom).map((f) => path.dirname(f));
+const verrous = dossiers('package-lock.json');
+for (const d of verrous) {
+  const r = spawnSync('npm audit --omit=dev --json', { cwd: path.join(dep, d), shell: true, encoding: 'utf8', maxBuffer: 1 << 28 });
+  let bilan;
+  try { bilan = JSON.parse(r.stdout); } catch { /* traité juste après */ }
+  if (!bilan?.vulnerabilities) echec(`Dépendances de « ${d} » non vérifiées : npm n'a pas répondu. Vérifier la connexion et relancer.`);
+  const graves = Object.values(bilan.vulnerabilities).filter((v) => ['high', 'critical'].includes(v.severity));
+  if (graves.length)
+    echec(`Failles hautes ou critiques dans les dépendances de « ${d} » :\n${graves.map((v) => `${v.name} (${v.severity}) : ${v.fixAvailable ? 'une correction existe' : 'aucune correction connue'}`).join('\n')}`);
+}
+for (const d of dossiers('package.json'))
+  if (!verrous.includes(d) && !verrous.includes('.')) reserves.push(`dépendances de « ${d} » non contrôlées : pas de package-lock.json`);
+const requis = dossiers('requirements.txt');
+if (requis.length && spawnSync('pip-audit --version', { shell: true }).status !== 0)
+  reserves.push('dépendances Python non contrôlées : pip-audit absent');
+else
+  for (const d of requis)
+    if (spawnSync('pip-audit -r requirements.txt', { cwd: path.join(dep, d), shell: true, stdio: 'inherit' }).status !== 0)
+      echec(`Dépendances Python de « ${d} » : faille connue, ou pip-audit en erreur (voir ci-dessus).`);
+for (const nom of ['pyproject.toml', 'Pipfile', 'composer.json', 'Gemfile', 'go.mod', 'pom.xml'])
+  if (dossiers(nom).length) reserves.push(`dépendances de ${nom} non contrôlées`);
+
+console.log(`3/3 Tests : ${tests}`);
+if (spawnSync(tests, { cwd: racine, shell: true, stdio: 'inherit' }).status !== 0) echec('Les tests ne passent pas.');
+
+fs.writeFileSync(fichierControle(racine), JSON.stringify({ empreinte: empreinte(racine), tests, reserves, date: new Date().toISOString() }));
+console.log('\nCONTRÔLE PASSÉ pour le code actuel. Toute modification du code demande un nouveau contrôle.');
+for (const r of reserves) console.log(`RÉSERVE : ${r}`);

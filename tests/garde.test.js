@@ -1,0 +1,178 @@
+// node --test tests/*.test.js
+const { test } = require('node:test');
+const assert = require('node:assert');
+const { spawnSync, execFileSync } = require('node:child_process');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const S = path.join(__dirname, '..', 'scripts');
+
+function projet(niveau = 2) {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'dacim-'));
+  execFileSync('git', ['init', '-q'], { cwd: d });
+  if (niveau !== null) {
+    fs.mkdirSync(path.join(d, 'securite'));
+    fs.writeFileSync(path.join(d, 'securite', 'cadrage.md'), `# Cadrage\n\nniveau: ${niveau}\n`);
+  }
+  return d;
+}
+const ecrire = (d, f, t) => fs.writeFileSync(path.join(d, f), t);
+function garde(cwd, command) {
+  const r = spawnSync('node', [path.join(S, 'garde.js')], { input: JSON.stringify({ cwd, tool_input: { command } }), encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  return r.stdout ? JSON.parse(r.stdout).hookSpecificOutput : { permissionDecision: null };
+}
+const decision = (...a) => garde(...a).permissionDecision;
+const controle = (cwd, ...cmd) => spawnSync('node', [path.join(S, 'controle.js'), '--', ...cmd], { cwd, encoding: 'utf8' });
+const FAUSSE = 'sk_' + 'live_' + 'a1B2c3D4e5F6g7H8i9';
+
+test('un projet non cadré n\'est jamais gêné', () => {
+  const d = projet(null);
+  ecrire(d, 'a.js', FAUSSE);
+  assert.equal(decision(d, 'git commit -m x'), null);
+});
+
+test('un secret bloque le commit sans être recopié', () => {
+  const d = projet();
+  assert.equal(decision(d, 'git commit -m x'), null);
+  ecrire(d, 'a.js', `const k = "${FAUSSE}"`);
+  const r = garde(d, 'git add . && git commit -m x');
+  assert.equal(r.permissionDecision, 'deny');
+  assert.match(r.permissionDecisionReason, /a\.js:1/);
+  assert.ok(!r.permissionDecisionReason.includes(FAUSSE));
+});
+
+test('.env : bloqué, puis accepté une fois ignoré ; .env.example accepté', () => {
+  const d = projet();
+  ecrire(d, '.env', 'X=1');
+  ecrire(d, '.env.example', 'X=');
+  assert.equal(decision(d, 'git commit -m x'), 'deny');
+  ecrire(d, '.gitignore', '.env\n');
+  assert.equal(decision(d, 'git commit -m x'), null);
+});
+
+test('clé Supabase : service_role bloquée, anon acceptée', () => {
+  const jeton = (role) => ['{"alg":"HS256"}', JSON.stringify({ role })].map((x) => Buffer.from(x).toString('base64url')).join('.') + '.sig';
+  const d = projet();
+  ecrire(d, 'a.js', jeton('anon'));
+  assert.equal(decision(d, 'git commit -m x'), null);
+  ecrire(d, 'a.js', jeton('service_role'));
+  assert.equal(decision(d, 'git commit -m x'), 'deny');
+});
+
+test('adresse de base : réelle bloquée, locale ou variable acceptée', () => {
+  const d = projet();
+  ecrire(d, 'a.js', 'postgres://u:p@localhost/x\npostgres://u:${MDP}@db.exemple.fr/x');
+  assert.equal(decision(d, 'git commit -m x'), null);
+  ecrire(d, 'a.js', 'postgres://u:' + 'Tr0ub4dor@db.boutique.fr/x');
+  assert.equal(decision(d, 'git commit -m x'), 'deny');
+});
+
+test('publier exige un contrôle à jour', () => {
+  const d = projet();
+  assert.equal(decision(d, 'git push'), 'deny');
+  assert.equal(controle(d, 'node', '--version').status, 0);
+  assert.equal(decision(d, 'git push'), null);
+  assert.equal(decision(d, 'npx vercel --prod'), null);
+  ecrire(d, 'b.js', '1');
+  assert.equal(decision(d, 'git push'), 'deny');
+});
+
+test('des tests en échec ne valident rien', () => {
+  const d = projet();
+  assert.notEqual(controle(d, 'git', 'commande-inconnue').status, 0);
+  assert.equal(decision(d, 'git push'), 'deny');
+});
+
+test('niveau 3 : accord humain, même après contrôle', () => {
+  const d = projet(3);
+  controle(d, 'node', '--version');
+  assert.equal(decision(d, 'git push'), 'ask');
+});
+
+test('commandes reconnues, y compris depuis un autre dossier', () => {
+  const d = projet();
+  for (const c of ['git push origin main', 'vercel', 'firebase deploy', 'npx wrangler pages deploy dist', 'npm run deploy', 'supabase db push'])
+    assert.equal(decision(d, c), 'deny', c);
+  for (const c of ['git status', 'vercel env ls', 'vercel dev', 'npm test', 'git log'])
+    assert.equal(decision(d, c), null, c);
+  assert.equal(decision(os.tmpdir(), `cd "${d}" && git push`), 'deny');
+  assert.equal(decision(os.tmpdir(), `git -C "${d}" push`), 'deny');
+});
+
+const G = (d, ...a) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t.invalid', ...a], { cwd: d, encoding: 'utf8', stdio: 'pipe' });
+
+test('un secret retiré du fichier mais encore préparé par git reste bloqué', () => {
+  const d = projet();
+  ecrire(d, 'a.js', FAUSSE);
+  G(d, 'add', '.');
+  ecrire(d, 'a.js', 'propre');
+  assert.equal(decision(d, 'git commit -m x'), 'deny');
+  fs.rmSync(path.join(d, 'a.js'));
+  assert.equal(decision(d, 'git commit -m x'), 'deny');
+  G(d, 'add', '-A');
+  assert.equal(decision(d, 'git commit -m x'), null);
+});
+
+test('dépôt imbriqué refusé, dépôt parent contrôlé, absence de dépôt expliquée', () => {
+  const d = projet();
+  fs.mkdirSync(path.join(d, 'web'));
+  execFileSync('git', ['init', '-q'], { cwd: path.join(d, 'web') });
+  ecrire(d, 'web/a.js', '1');
+  assert.match(garde(d, 'git commit -m x').permissionDecisionReason, /imbriqué/);
+
+  const p = projet(null);
+  fs.mkdirSync(path.join(p, 'app/securite'), { recursive: true });
+  ecrire(p, 'app/securite/cadrage.md', 'niveau: 2');
+  ecrire(p, 'ailleurs.js', FAUSSE);
+  assert.equal(decision(path.join(p, 'app'), 'git commit -m x'), 'deny');
+
+  const s = fs.mkdtempSync(path.join(os.tmpdir(), 'dacim-'));
+  fs.mkdirSync(path.join(s, 'securite'));
+  ecrire(s, 'securite/cadrage.md', 'niveau: 2');
+  assert.match(garde(s, 'git init && git add . && git commit -m x').permissionDecisionReason, /git init/);
+});
+
+test('mettre le cadrage à jour ne périme pas le contrôle', () => {
+  const d = projet();
+  controle(d, 'node', '--version');
+  fs.appendFileSync(path.join(d, 'securite', 'cadrage.md'), '- [x] Lot 1');
+  assert.equal(decision(d, 'git push'), null);
+});
+
+test('publications courantes reconnues, mots voisins ignorés', () => {
+  const d = projet();
+  for (const c of ['gh repo create app --private --source=. --push', 'npx gh-pages -d dist', 'npx surge dist', 'npx convex deploy',
+    'az webapp up', 'clasp push', 'scp -r dist moi@serveur:/var/www', 'git -c x=y push', 'npx vercel@latest --prod', 'npm run build && vercel --prod', 'npm run deploy:prod'])
+    assert.equal(decision(d, c), 'deny', c);
+  for (const c of ['git commit -m "add push notifications"', 'git commit -m "vercel deploy; git push"', 'git stash push -m wip', 'git log --grep push',
+    'git config push.autoSetupRemote true', 'npm install @vercel/analytics', 'cat vercel.json', 'curl https://a.vercel.app', 'rsync -a dist sauvegarde'])
+    assert.equal(decision(d, c), null, c);
+});
+
+test('mots de passe et clés courants reconnus, exemples acceptés', () => {
+  const d = projet();
+  for (const c of ['const DB_PASSWORD = "Dacim-Prod-2026!"', "pass: 'Hunter2Prod'", 'Server=x;Password=Zebre123;', 'SG.' + 'a'.repeat(22) + '.' + 'b'.repeat(43),
+    'AIza' + 'a1'.repeat(17) + 'b', '-----BEGIN PRIVATE KEY-----\n' + 'MIIE'.repeat(12)]) {
+    ecrire(d, 'a.js', c);
+    assert.equal(decision(d, 'git commit -m x'), 'deny', c);
+  }
+  ecrire(d, 'a.js', Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(FAUSSE, 'utf16le')]));
+  assert.equal(decision(d, 'git commit -m x'), 'deny', 'UTF-16');
+  for (const c of ['postgresql://user:password@host:5432/dbname', 'mongodb+srv://USER:PASSWORD@cluster0.mongodb.net/', 'postgres://app:app@postgres:5432/app',
+    '-----BEGIN PRIVATE KEY-----\\n...', 'password: "Mot de passe oublié ?"', 'const password = req.body.password', 'password: process.env.MDP2',
+    'firebaseConfig = { apiKey: "AIza' + 'a1'.repeat(17) + 'b" }']) {
+    ecrire(d, 'a.js', c);
+    assert.equal(garde(d, 'git commit -m x').permissionDecisionReason, undefined, c);
+  }
+});
+
+test('commande de tests avec espaces, et réserve quand rien n\'est vérifié', () => {
+  const d = projet();
+  fs.mkdirSync(path.join(d, 'mes tests'));
+  ecrire(d, 'mes tests/a.js', 'process.exit(0)');
+  ecrire(d, 'pyproject.toml', '');
+  const r = controle(d, 'node', 'mes tests/a.js');
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /RÉSERVE.*pyproject/);
+});

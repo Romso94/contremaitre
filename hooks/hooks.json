@@ -1,0 +1,13 @@
+{
+  "description": "Dans un projet cadré (securite/cadrage.md), bloque l'envoi de secrets et la mise en ligne sans contrôle à jour.",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|PowerShell",
+        "hooks": [
+          { "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/garde.js"], "timeout": 60 }
+        ]
+      }
+    ]
+  }
+}
