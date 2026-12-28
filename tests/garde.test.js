@@ -180,11 +180,17 @@ test('commande de tests avec espaces, et réserve quand rien n\'est vérifié', 
 test('envoi mêlé à une modification, écritures détournées, plusieurs projets', () => {
   const d = projet();
   controle(d, 'node', '--version');
-  for (const c of ['git push', 'git add . && git commit -m "x" && git push origin main', 'npm run build && vercel --prod', 'GIT push'])
+  for (const c of ['git push', 'git push 2>&1 | tail -5', 'echo envoi && git push', 'GIT push'])
     assert.equal(decision(d, c), null, c);
   assert.equal(decision(d, 'echo 1 && sed -i s/a/b/ x.js && git push'), 'deny');
+  for (const c of ['echo "x" > b.js && git push', 'echo "$(date > b.js)" && git push', 'git add -f .env && git push'])
+    assert.equal(decision(d, c), 'deny', c);
+  assert.equal(decision(d, '(cd /) && git push && echo'), null);
+  assert.equal(decision(os.tmpdir(), 'git push'), null);
   const e = projet();
   for (const c of ['git \\\n push', 'bash -c "git push"', 'powershell -Command "git push"', 'env A=1 git push', '/usr/bin/git push', 'if true; then git push; fi'])
+    assert.equal(decision(e, c), 'deny', c);
+  for (const c of [`(cd "${d}") && git push`, 'cd - && git push', 'cd "$INCONNU" && git push'])
     assert.equal(decision(e, c), 'deny', c);
   assert.equal(decision(d, `git push && cd "${e}" && git push`), 'deny');
   assert.equal(decision(d, `cd "${e}" && git push && cd "${d}"`), 'deny');
@@ -219,4 +225,30 @@ test('un fichier modifié pendant les tests invalide le contrôle', () => {
   const r = controle(d, 'node', 't.js');
   assert.equal(r.status, 1);
   assert.match(r.stderr, /changé pendant/);
+});
+
+test('envoi : .env d\'un ancien commit, autre branche, fusion, deuxième dépôt distant', () => {
+  const prepare = () => { const d = projet(); G(d, 'checkout', '-qb', 'main'); G(d, 'add', '.'); G(d, 'commit', '-qm', '0'); return d; };
+  const refuse = (d) => assert.match(garde(d, 'git push --all').permissionDecisionReason, /pas encore envoyé/);
+
+  const a = prepare();
+  ecrire(a, '.env', 'X=1'); G(a, 'add', '.'); G(a, 'commit', '-qm', '1'); G(a, 'rm', '-q', '.env'); G(a, 'commit', '-qm', '2');
+  refuse(a);
+
+  const b = prepare();
+  G(b, 'checkout', '-qb', 'essai'); ecrire(b, 'é a.js', FAUSSE); G(b, 'add', '.'); G(b, 'commit', '-qm', '1'); G(b, 'checkout', '-q', 'main');
+  refuse(b);
+
+  const c = prepare();
+  G(c, 'checkout', '-qb', 'essai'); G(c, 'commit', '-q', '--allow-empty', '-m', 'e'); G(c, 'checkout', '-q', 'main');
+  G(c, 'merge', '-q', '--no-ff', '--no-commit', 'essai'); ecrire(c, 'm.js', FAUSSE); G(c, 'add', '.'); G(c, 'commit', '-qm', 'fusion');
+  G(c, 'rm', '-q', 'm.js'); G(c, 'commit', '-qm', 'retrait');
+  refuse(c);
+
+  const distant = fs.mkdtempSync(path.join(os.tmpdir(), 'dacim-')); G(distant, 'init', '-q', '--bare');
+  G(c, 'remote', 'add', 'origin', distant); G(c, 'push', '-q', 'origin', '--all');
+  controle(c, 'node', '--version');
+  assert.equal(decision(c, 'git push'), null, 'déjà envoyé : plus relu');
+  G(c, 'remote', 'add', 'autre', distant + '-2');
+  refuse(c);
 });

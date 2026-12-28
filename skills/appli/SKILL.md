@@ -177,7 +177,8 @@ le niveau pour passer : le blocage existe pour le jour où tout le monde est pre
 une faille sans correction, remplace-la. S'il n'y a pas d'autre choix, explique le risque simplement :
 l'utilisateur décide, et lance lui-même la commande dans son terminal.
 
-Termine chaque lot par un court bilan, puis mets `securite/cadrage.md` à jour et propose un commit :
+Termine chaque lot par un court bilan, puis mets `securite/cadrage.md` à jour et propose un commit.
+Un envoi (`git push`) ou une mise en ligne se lance toujours seul, dans une commande à part :
 
 > **Lot 2 terminé : la liste des devis**
 > À essayer : ouvrez la page Devis et créez-en un.

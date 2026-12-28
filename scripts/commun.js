@@ -1,5 +1,5 @@
 // Fonctions partagées par garde.js (bloque) et controle.js (contrôle). Node seul, aucune dépendance.
-const { execFileSync, spawnSync } = require('node:child_process');
+const { execFileSync } = require('node:child_process');
 const { createHash } = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -88,10 +88,36 @@ function texte(contenu) {
 }
 
 function analyser(f, contenu, trouves) {
+  const nom = path.basename(f);
+  if (/^\.env(\..+)?$/.test(nom) && !/\.(example|exemple|sample|template)$/.test(nom))
+    trouves.add(`${f} : fichier de secrets absent de .gitignore, ou déjà suivi par git`);
   const t = texte(contenu);
-  for (const [nom, motif, filtre] of MOTIFS)
+  for (const [type, motif, filtre] of MOTIFS)
     for (const m of t.matchAll(motif))
-      if (!filtre || filtre(m, f, t)) trouves.add(`${f}:${t.slice(0, m.index).split('\n').length} : ${nom}`);
+      if (!filtre || filtre(m, f, t)) trouves.add(`${f}:${t.slice(0, m.index).split('\n').length} : ${type}`);
+}
+
+// Contenu complet de chaque fichier des commits, branches et étiquettes pas encore envoyés.
+// Avec plusieurs dépôts distants, on ne sait pas lequel a déjà reçu quoi : tout est relu.
+function objetsSortants(dep) {
+  const unSeul = git(dep, 'remote').trim().split('\n').length === 1;
+  const noms = new Map();
+  for (const l of git(dep, 'rev-list', '--objects', '--all', ...(unSeul ? ['--not', '--remotes'] : [])).split('\n')) {
+    const i = l.indexOf(' ');
+    if (i > 0 && l.length > i + 1) noms.set(l.slice(0, i), l.slice(i + 1));
+  }
+  if (!noms.size) return [];
+  const flux = execFileSync('git', ['cat-file', '--batch'], { cwd: dep, input: [...noms.keys()].join('\n') + '\n', maxBuffer: 1 << 30 });
+  const sortie = [];
+  for (let i = 0; i < flux.length;) {
+    const fin = flux.indexOf(10, i);
+    const [sha, type, taille] = flux.toString('utf8', i, fin).split(' ');
+    const n = Number(taille);
+    if (!Number.isInteger(n)) throw new Error('historique git illisible');
+    if (type === 'blob') sortie.push([noms.get(sha), flux.subarray(fin + 1, fin + 1 + n)]);
+    i = fin + 1 + n + 1;
+  }
+  return sortie;
 }
 
 // Ne renvoie jamais la valeur trouvée : elle finirait dans la conversation.
@@ -99,29 +125,19 @@ function analyser(f, contenu, trouves) {
 function chercherSecrets(racine, sortants = false) {
   const dep = depot(racine);
   const trouves = new Set();
-  const suivis = fichiers(dep);
-  for (const f of suivis) {
-    const nom = path.basename(f);
-    if (/^\.env(\..+)?$/.test(nom) && !/\.(example|exemple|sample|template)$/.test(nom))
-      trouves.add(`${f} : fichier de secrets absent de .gitignore, ou déjà suivi par git`);
-    analyser(f, fs.readFileSync(path.join(dep, f)), trouves);
-  }
+  for (const f of fichiers(dep)) analyser(f, fs.readFileSync(path.join(dep, f)), trouves);
   // Un commit envoie la version préparée par « git add », qui peut différer du fichier sur le disque.
   for (const f of new Set(liste(dep, 'diff', '--name-only', '-z'))) {
     const avant = new Set();
     try { analyser(f, gitBrut(dep, 'show', `:${f}`), avant); } catch { continue; }
     for (const a of avant) trouves.add(`${a} (version préparée par git : relancer « git add »)`);
   }
-  if (sortants && spawnSync('git', ['rev-parse', '-q', '--verify', 'HEAD'], { cwd: dep }).status === 0) {
-    const journal = git(dep, '-c', 'core.quotepath=false', 'log', '-p', '-U0', '--no-color', '--no-ext-diff', '--no-textconv', '--format=', 'HEAD', '--not', '--remotes');
-    for (const bloc of journal.split(/^diff --git /m)) {
-      const f = bloc.match(/^\+\+\+ "?b\/(.+?)"?\s*$/m)?.[1];
-      if (!f) continue;
+  if (sortants)
+    for (const [f, contenu] of objetsSortants(dep)) {
       const avant = new Set();
-      analyser(f, Buffer.from(bloc.split('\n').filter((l) => l[0] === '+' && !l.startsWith('+++ ')).map((l) => l.slice(1)).join('\n')), avant);
-      for (const a of avant) trouves.add(`${a.replace(/:\d+ : /, ' : ')} (dans un commit pas encore envoyé : le sortir de l'historique local et remplacer la clé)`);
+      analyser(f, contenu, avant);
+      for (const a of avant) trouves.add(`${a} (dans un commit pas encore envoyé : le sortir de l'historique local et remplacer la clé)`);
     }
-  }
   return [...trouves];
 }
 

@@ -27,8 +27,8 @@ const PUBLIER = new RegExp(`${DEBUT}(?:${[
   String.raw`heroku\s+container:release\b`,
   String.raw`(?:scp|rsync)\s.*\w:`,
 ].join('|')})`, 'i');
-// Ce qui peut accompagner un envoi dans la même commande sans changer le code contrôlé.
-const NEUTRE = new RegExp(`${DEBUT}(?:cd|Set-Location|echo|${GIT}(?:add|commit|status|log|remote|branch|fetch|diff)|(?:npm|pnpm|yarn|bun)\\s+(?:run\\s+)?build)(?=\\s|$)`, 'i');
+// Un envoi se lance seul : on tolère seulement de changer de dossier et d'afficher, sans écrire de fichier.
+const NEUTRE = /^[\s({]*(?:cd|Set-Location|echo|tail|head)(?=\s|$)(?!.*(?:[<>`]|\$\())/is;
 
 // Découpe en commandes simples et suit le dossier de chacune. Le texte entre guillemets (message de commit...)
 // n'est pas une commande, sauf derrière bash -c ou powershell -Command.
@@ -39,7 +39,7 @@ function morceaux(commande, cwd) {
     const q = rendre(p).replace(/^~(?=[\\/]|$)/, os.homedir());
     return path.resolve(base, process.platform === 'win32' ? q.replace(/^\/([a-z])(?=\/|$)/i, '$1:/') : q);
   };
-  const plat = commande.replace(/\\\r?\n/g, ' ').replace(/"((?:\\.|[^"\\])*)"|'([^']*)'/g, (_, a, b) => `\x01${textes.push(a ?? b) - 1}\x01`);
+  const plat = commande.replace(/\\\r?\n/g, ' ').replace(/\d?>&\d|\d?>\s*(?:\/dev\/null|\$null)/g, ' ').replace(/"((?:\\.|[^"\\])*)"|'([^']*)'/g, (_, a, b) => `\x01${textes.push(a ?? b) - 1}\x01`);
   const sortie = [];
   let dossier = cwd;
   for (const texte of plat.split(/[;&|\n]+/).filter((t) => t.trim())) {
@@ -47,8 +47,10 @@ function morceaux(commande, cwd) {
     if (interne) { sortie.push(...morceaux(textes[interne[1]], dossier)); continue; }
     const cd = texte.match(/^[\s({]*(?:cd|Set-Location)\s+(?:\/d\s+)?(\S+)/i);
     if (cd) dossier = resoudre(dossier, cd[1]);
+    // Cible incertaine (« cd - », variable, dossier pas encore créé) : on revient au dossier de départ.
+    if (!fs.existsSync(dossier)) dossier = cwd;
     const c = texte.match(/\bgit\S*\s+(?:-\S+\s+)*?-C\s+(\S+)/);
-    sortie.push({ texte, dossier: c ? resoudre(dossier, c[1]) : dossier });
+    sortie.push({ texte: rendre(texte), brut: texte, dossier: c ? resoudre(dossier, c[1]) : dossier });
   }
   return sortie;
 }
@@ -63,19 +65,21 @@ function repondre(decision, raison) {
 const entree = JSON.parse(fs.readFileSync(0, 'utf8'));
 const commande = entree.tool_input?.command ?? '';
 const tous = morceaux(commande, entree.cwd ?? process.cwd());
-const envois = tous.filter((m) => PUBLIER.test(m.texte));
-const racines = (l) => new Set(l.map((m) => trouverRacine(m.dossier)).filter(Boolean));
+const envois = tous.filter((m) => PUBLIER.test(m.brut));
+// Un sous-shell « (cd x) » ne déplace pas la suite : dans ce cas, le dossier de départ est contrôlé aussi.
+const depart = commande.includes('(') ? [entree.cwd ?? process.cwd()] : [];
+const racines = (l) => new Set((l.length ? [...l.map((m) => m.dossier), ...depart] : []).map(trouverRacine).filter(Boolean));
 const aPublier = racines(envois);
 
 try {
-  for (const racine of racines(tous.filter((m) => PUBLIER.test(m.texte) || COMMIT.test(m.texte)))) {
+  for (const racine of racines(tous.filter((m) => PUBLIER.test(m.brut) || COMMIT.test(m.brut)))) {
     const publier = aPublier.has(racine);
     const secrets = chercherSecrets(racine, publier);
     if (secrets.length)
       repondre('deny', `Secret trouvé, rien ne part :\n${secrets.join('\n')}\nSors-le du code, et s'il a déjà été envoyé quelque part, fais-le remplacer. Si c'est une fausse alerte, explique-le à l'utilisateur : lui seul peut lancer la commande dans son terminal.`);
     if (!publier) continue;
-    if (tous.some((m) => !PUBLIER.test(m.texte) && !NEUTRE.test(m.texte)))
-      repondre('deny', 'Lance l\'envoi ou la mise en ligne dans une commande séparée : le reste de cette commande peut modifier le code après le contrôle.');
+    if (tous.some((m) => !PUBLIER.test(m.brut) && !NEUTRE.test(m.texte)))
+      repondre('deny', 'Lance l\'envoi ou la mise en ligne seul, dans une commande séparée : le reste de cette commande peut modifier le code après le contrôle.');
     let note = null;
     try { note = JSON.parse(fs.readFileSync(fichierControle(racine), 'utf8')); } catch { /* jamais contrôlé */ }
     if (note?.empreinte !== empreinte(racine))
