@@ -321,6 +321,11 @@ test('le guide se rappelle tout seul dans un projet cadré, et se tait ailleurs'
   fs.mkdirSync(path.join(d, 'src'));
   assert.match(rappel(d).stdout, /contremaitre:appli/);
   assert.match(rappel(path.join(d, 'src')).stdout, /contremaitre:appli/);
+  assert.match(rappel(d).stdout, /Dernier contrôle : jamais passé/);
+  assert.equal(controle(d, 'node', '--version').status, 0);
+  assert.match(rappel(d).stdout, /Dernier contrôle : passé le \d{4}-\d\d-\d\d sur ce code/);
+  ecrire(d, 'a.js', '1');
+  assert.match(rappel(d).stdout, /Dernier contrôle : PÉRIMÉ/);
   const r = rappel(projet(null));
   assert.equal(r.stdout + r.stderr, '');
 });
@@ -372,4 +377,27 @@ test('un envoi qui écrase ou supprime demande un accord, même après un contr�
     assert.equal(decision(d, c), 'ask', c);
   for (const c of ['git push', 'git push -u origin main', 'git push --follow-tags', 'git push origin main:main', 'git push origin feat-d'])
     assert.equal(decision(d, c), null, c);
+});
+
+test('le contrôle rappelle les questions restées ouvertes dans le cadrage', () => {
+  const d = projet(1);
+  const lignes = () => (controle(d, 'node', '-e', '0').stdout.match(/^À DEMANDER : .*$/gm) ?? []).map((l) => l.slice(13));
+  assert.equal(lignes().length, 1, 'hébergement jamais choisi');
+  assert.match(lignes()[0], /Où l'application tournera/);
+  ecrire(d, 'securite/cadrage.md', `niveau: 1
+hébergement: local, hébergeur à choisir plus tard
+| Notes | suivi | à préciser (proposition : 1 an) |
+| Nom | contact | 3 ans |
+## Les lots
+- [x] Lot 1, à préciser autrefois
+- [ ] Lot 2, le planning
+## À préciser
+- Hébergeur : supposé en France
+  suite de la phrase
+- <question sans réponse>
+- rien d'autre
+## Journal
+- tout va bien
+`);
+  assert.deepEqual(lignes(), ['hébergement: local, hébergeur à choisir plus tard', 'Notes | suivi | à préciser (proposition : 1 an)', 'Hébergeur : supposé en France']);
 });

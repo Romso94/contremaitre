@@ -3,7 +3,7 @@
 const { spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
-const { CADRAGE, trouverRacine, niveau, depot, fichiers, chercherSecrets, aRelire, accesNonTestes, empreinte, fichierControle } = require('./commun.js');
+const { CADRAGE, trouverRacine, niveau, depot, fichiers, chercherSecrets, aRelire, accesNonTestes, aDemander, empreinte, fichierControle } = require('./commun.js');
 
 const echec = (msg) => { console.error(`\nCONTRÔLE REFUSÉ\n${msg}`); process.exit(1); };
 
@@ -80,3 +80,11 @@ LOT PAS ENCORE TERMINÉ. Si ce lot touche aux accès, aux données ou aux envois
    exacte ; ce que l'utilisateur ne pourra pas faire alors qu'il l'a demandé ; ce qui abîmerait une base déjà remplie.
 2. essaie chaque piste sur l'application, corrige, relance ce contrôle.
 3. écris dans le bilan une ligne « Œil neuf » : ce qui a été trouvé, ou « pas fait » et pourquoi.`);
+// En dernier : ce qui est lu en dernier est ce qui est fait.
+const questions = aDemander(racine);
+if (questions.length)
+  console.log(`
+QUESTIONS JAMAIS TRANCHÉES par l'utilisateur :
+${questions.map((q) => `À DEMANDER : ${q}`).join('\n')}
+Termine ta réponse par un titre « À décider » : une à trois de ces questions, les plus urgentes, chacune avec le choix que tu
+proposes et pourquoi. Réponse reçue : mets le cadrage à jour et retire la ligne.`);

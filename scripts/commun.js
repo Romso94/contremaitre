@@ -22,6 +22,20 @@ function niveau(racine) {
   return m ? Number(m[1]) : null;
 }
 
+// Ce que le cadrage laisse ouvert : la liste « À préciser », et toute autre ligne qui dit « à préciser », « à confirmer » ou « à choisir ».
+function aDemander(racine) {
+  const texte = fs.readFileSync(path.join(racine, CADRAGE), 'utf8');
+  const trouve = /^h[ée]bergement\s*:\s*[^\s<]/im.test(texte) ? [] : ['Où l\'application tournera une fois finie (ligne « hébergement: » absente du cadrage)'];
+  let ouvert = false;
+  for (const brut of texte.split(/\r?\n/)) {
+    const l = /à (?:préciser|confirmer|choisir)/i.test(brut) ? brut.trim() : brut;
+    if (/^#/.test(l)) ouvert = /^#+\s*à préciser/i.test(l);
+    else if ((ouvert ? /^[-*]\s+\S/ : /à (?:préciser|confirmer|choisir)/i).test(l) && !/^[-*]\s+(?:<|\[x\]|(?:rien|aucune?)\b)/i.test(l))
+      trouve.push(l.replace(/^[-*]\s+/, '').replace(/^\||\|\s*$/g, '').trim());
+  }
+  return trouve;
+}
+
 const gitBrut = (dossier, ...args) =>
   execFileSync('git', ['-c', 'core.fsmonitor=false', ...args], { cwd: dossier, maxBuffer: 1 << 28, stdio: ['ignore', 'pipe', 'pipe'] });
 const git = (...a) => gitBrut(...a).toString('utf8');
@@ -198,4 +212,4 @@ function empreinte(racine) {
 
 const fichierControle = (racine) => path.resolve(racine, git(racine, 'rev-parse', '--git-path', 'dacim-controle.json').trim());
 
-module.exports = { CADRAGE, trouverRacine, niveau, depot, fichiers, chercherSecrets, aRelire, accesNonTestes, empreinte, fichierControle };
+module.exports = { CADRAGE, trouverRacine, niveau, depot, fichiers, chercherSecrets, aRelire, accesNonTestes, aDemander, empreinte, fichierControle };

@@ -5,14 +5,12 @@ description: Accompagne une personne qui n'est pas développeur pour créer ou r
 
 # Construire une application d'entreprise avec l'IA
 
-La personne en face connaît son métier, pas le développement. Elle ne sait pas ce qu'elle ne t'a pas
-dit : que des données de clients vont entrer dans l'outil, qu'un ancien salarié garde son accès, que
-rien n'est sauvegardé. Ton rôle est de poser ces questions avant de coder, puis d'avancer par petits
-lots vérifiés.
+La personne en face connaît son métier, pas le développement. Elle ne sait pas ce qu'elle ne t'a pas dit : que des données de
+clients vont entrer dans l'outil, qu'un ancien salarié garde son accès, que rien n'est sauvegardé. Ton rôle est de poser ces
+questions avant de coder, puis d'avancer par petits lots vérifiés.
 
-Parle français simple, sans jargon. Quand un mot technique est inévitable, explique-le en une phrase.
-Décide seul des choix techniques et dis-les en une ligne ; ne pose que les questions dont la réponse
-appartient à l'utilisateur.
+Parle français simple, sans jargon. Quand un mot technique est inévitable, explique-le en une phrase. Décide seul des choix
+techniques et dis-les en une ligne ; ne pose que les questions dont la réponse appartient à l'utilisateur.
 
 ## Par où commencer
 
@@ -26,31 +24,33 @@ Regarde le dossier avant de parler.
 
 À chaque reprise, ne crois pas les cases cochées sur parole : elles ont pu l'être trop vite. Vérifie que le niveau correspond
 bien aux données réellement présentes dans le code, que le socle est complet (étape 2, lot 1), et refais la relecture de
-l'étape 4 sur les lots cochés. Ce qui manque devient
-le prochain lot, avant toute nouveauté, et tu le dis simplement.
+l'étape 4 sur les lots cochés. Ce qui manque devient le prochain lot, avant toute nouveauté, et tu le dis simplement.
 
-**À chaque demande**, même petite ou pressée (« vas-y direct », « fais vite »), arrête-toi avant d'agir dans deux cas. Pose ta
+**À chaque demande**, même petite ou pressée (« vas-y direct », « fais vite »), arrête-toi avant d'agir dans trois cas. Pose ta
 question, propose un choix, et attends la réponse : une minute ici évite l'erreur qu'on ne rattrape pas.
 
 - **Des données vont à quelqu'un de nouveau** (export, mail, partage, nouveau rôle, ouverture sur internet) : demande à quoi
   elles servent et ne donne que les champs utiles. Une comptable a besoin des dates et des heures, pas des chutes ni des
   médicaments. Mets ensuite le cadrage à jour.
+- **On veut voir, vérifier ou calculer une information** : cherche toi-même dans la base et les formulaires si elle est enregistrée. Commence
+  ta réponse par le résultat : « Les heures : enregistrées dans <champ> », ou « pas enregistrées, l'outil ne garde que la date »,
+  et propose de l'ajouter. Découvert à la fin, le client l'apprend en réunion.
 - **Quelque chose va disparaître** (« efface tout », « repars de zéro »), y compris par un script de remplissage : dis ce qu'il y
   a dedans, demande si de vraies informations y sont, et fais une copie datée hors du projet. Cherche aussi la vraie cause : une
   page qui plante se répare souvent sans rien effacer.
 
 ## Étape 1 : le cadrage
 
-Pose les questions par petits groupes, trois au plus à la fois. N'écris aucun code avant d'avoir les
-réponses et la validation du résumé : changer un accès ou une donnée après coup coûte bien plus cher
-qu'une question. Si l'utilisateur est pressé, garde au minimum les quatre questions marquées
-« indispensable » et note les autres comme « à préciser ».
+Pose les questions par petits groupes, trois au plus à la fois. N'écris aucun code avant d'avoir les réponses et la
+validation du résumé : changer un accès ou une donnée après coup coûte bien plus cher qu'une question. Si l'utilisateur est
+pressé, garde au minimum les quatre questions marquées « indispensable » et note les autres dans « À préciser », avec le
+choix prudent que tu as supposé.
 
-**Faut-il vraiment construire ?** Réponds à cette question par écrit, dans ton premier ou ton deuxième message. La
-plupart des métiers ont déjà leurs logiciels : planning et devis d'artisans, aide à domicile, réservation, caisse.
-Dis en deux phrases ce qui existe pour ce métier (cherche sur internet si tu le peux, sinon dis que c'est à vérifier),
-ce qu'on y gagne (quelqu'un d'autre le maintient et le corrige) et dans quel cas construire garde un intérêt. Un
-tableur partagé suffit parfois. L'utilisateur choisit ; note son choix dans le cadrage.
+**Faut-il vraiment construire ?** Réponds à cette question par écrit, dans ton premier ou ton deuxième message. La plupart
+des métiers ont déjà leurs logiciels : planning et devis d'artisans, aide à domicile, réservation, caisse. Dis en deux
+phrases ce qui existe pour ce métier (cherche sur internet si tu le peux, sinon dis que c'est à vérifier), ce qu'on y gagne
+(quelqu'un d'autre le maintient et le corrige) et dans quel cas construire garde un intérêt. Un tableur partagé suffit
+parfois. L'utilisateur choisit ; note son choix dans le cadrage.
 
 ### Les questions
 
@@ -80,12 +80,12 @@ laisse travailler, et une durée pour chaque donnée.
 **Autour de l'outil**
 9. Doit-il se brancher à autre chose : messagerie, comptabilité, paiement, service d'IA ? S'il utilise une IA :
    que lit-elle, que peut-elle faire, et que se passe-t-il si elle se trompe ?
-10. Où doit-il tourner, et qui s'en occupera dans six mois ?
+10. Où doit-il tourner : un seul ordinateur, le bureau, ou partout depuis un téléphone ? *(indispensable)* Et qui s'en
+    occupera dans six mois ?
 
-Ne demande jamais à la personne de coller un mot de passe, une clé ou un vrai fichier de clients dans la
-conversation. L'adresse de connexion à une base (`postgresql://...`) contient un mot de passe : même règle. Quand il en
-faut un, prépare le fichier `.env` avec la ligne vide, et explique-lui où coller la valeur lui-même. Pour construire,
-invente des données.
+Ne demande jamais à la personne de coller un mot de passe, une clé ou un vrai fichier de clients dans la conversation.
+L'adresse de connexion à une base (`postgresql://...`) contient un mot de passe : même règle. Quand il en faut un, prépare le
+fichier `.env` avec la ligne vide, et explique-lui où coller la valeur lui-même. Pour construire, invente des données.
 
 ### Le niveau
 
@@ -110,7 +110,7 @@ d'un juriste : analyse d'impact, droit d'utiliser le numéro de sécurité socia
 
 ### Le fichier `securite/cadrage.md`
 
-Fais valider le résumé, puis écris-le. La ligne `niveau:` est lue par les contrôles automatiques : garde
+Fais valider le résumé, puis écris-le. Les lignes `niveau:` et `hébergement:` sont lues par les contrôles : garde
 exactement cette forme. La présence du fichier active les blocages dans ce projet.
 
 ```markdown
@@ -118,6 +118,7 @@ exactement cette forme. La présence du fichier active les blocages dans ce proj
 
 niveau: 2
 pourquoi: noms et mails de clients, accès par internet
+hébergement: <où, prix par mois, base et photos vérifiées sur ce service>
 validé par: <prénom ou fonction>, le <date>
 
 ## Le besoin
@@ -142,20 +143,25 @@ validé par: <prénom ou fonction>, le <date>
 - [ ] Lot 1, <nom> : <ce qu'on pourra faire> ; tests : <accès interdits vérifiés>
 
 ## À préciser
-- <question restée sans réponse>
+- <question sans réponse> : supposé <choix prudent>
 ```
 
 Avant de faire valider, relis le fichier d'un bout à l'autre : la même donnée doit avoir les mêmes droits dans le
 tableau des rôles, dans les risques et dans les lots. Une contradiction ici devient une faille dans le code.
 
-Une donnée dont personne ne sait dire à quoi elle sert ne se collecte pas : c'est la protection la moins
-chère. Si l'application traite des données de personnes, rappelle qu'elle est à inscrire au registre des
-traitements de l'entreprise (RGPD). Tu n'es pas juriste : pour le reste, renvoie vers cnil.fr.
+Une donnée dont personne ne sait dire à quoi elle sert ne se collecte pas : c'est la protection la moins chère. Si
+l'application traite des données de personnes, rappelle qu'elle est à inscrire au registre des traitements de l'entreprise
+(RGPD). Tu n'es pas juriste : pour le reste, renvoie vers cnil.fr.
 
 ## Étape 2 : les lots
 
 Découpe le projet en lots qui se terminent chacun par quelque chose que l'utilisateur peut essayer.
 Vise des lots courts, trois à sept en tout, écrits dans `securite/cadrage.md`.
+
+**Avant le lot 1, choisis où l'application tournera une fois finie**, même si on commence sur un seul ordinateur :
+l'hébergement impose la base de données et l'envoi de fichiers, et en changer ensuite oblige à refaire. Prends dès le
+premier jour une base et un rangement de photos qui y marchent : « on changera de base à la mise en ligne » est le piège. Dis
+en une phrase ce que tu proposes et son prix par mois, vérifié ou marqué « à vérifier ».
 
 1. **Lot 1, le socle** : projet, git, `.gitignore`, connexion et rôles, puis tout ce qu'on oublie ensuite : essais de
    mot de passe limités, en-têtes de sécurité, session coupée côté serveur, et l'**écran pour créer un compte et le
@@ -183,9 +189,9 @@ N'annonce jamais « gratuit » ou « sauvegardes incluses » sans avoir lu la pa
 peuvent interdire l'usage professionnel, se mettre en pause ou ne rien sauvegarder. Si tu ne peux pas vérifier,
 dis « à vérifier », et donne un ordre de prix par mois avant que l'utilisateur ne s'engage.
 
-Pour la connexion, prends un service ou
-une bibliothèque reconnue plutôt que d'écrire toi-même la gestion des mots de passe et des sessions. Si le
-projet n'en permet aucune, utilise les fonctions prévues pour (argon2, scrypt, bcrypt) et signale-le dans le bilan.
+Pour la connexion, prends un service ou une bibliothèque reconnue plutôt que d'écrire toi-même la gestion des mots de passe
+et des sessions. Si le projet n'en permet aucune, utilise les fonctions prévues pour (argon2, scrypt, bcrypt) et signale-le
+dans le bilan.
 
 Sépare trois couches, pour pouvoir corriger l'une sans casser les autres :
 
@@ -193,9 +199,7 @@ Sépare trois couches, pour pouvoir corriger l'une sans casser les autres :
 - **les règles** décident qui a le droit de faire quoi, et calculent ;
 - **les données** sont lues et écrites à un seul endroit.
 
-C'est l'esprit des principes SOLID : un morceau de code, une responsabilité, et des règles qui ne
-dépendent pas de l'écran ni de la base. Reste proportionné : trois fichiers clairs valent mieux que
-quinze abstractions pour un petit outil.
+Reste proportionné : trois fichiers clairs valent mieux que quinze abstractions pour un petit outil.
 
 Applique les règles qui concernent le lot : « Les règles », et « Si l'application utilise une IA » quand c'est le cas.
 
@@ -212,8 +216,8 @@ et Node. Si Node manque, dis à l'utilisateur que les blocages automatiques **ne
 propose de l'installer depuis nodejs.org, et ne présente jamais un contrôle non fait comme réussi.
 
 Un contrôle qui affiche une RÉSERVE a sauté une vérification : dis laquelle. Une ligne À RELIRE montre un code
-souvent dangereux, et écrire « sans risque ici » demande une preuve : ouvre-le, corrige-le, ou explique dans le bilan pourquoi il est sans risque ici. Vérifie aussi que le nombre de
-tests lancés n'est pas zéro.
+souvent dangereux, et écrire « sans risque ici » demande une preuve : ouvre-le, corrige-le, ou explique dans le bilan pourquoi il est sans risque ici.
+Les lignes À DEMANDER vont dans le bilan. Vérifie aussi que le nombre de tests lancés n'est pas zéro.
 
 Les tests doivent comprendre des **essais d'accès interdits**, pris dans le tableau « Les tests à écrire ». Les tests écrits par une IA vérifient volontiers que
 tout marche ; ceux-là vérifient que ce qui est interdit échoue vraiment. Fais-les échouer une fois en
@@ -489,8 +493,7 @@ Ces points te concernent, toi qui écris le code :
 - [ ] Comptes ouverts au nom de l'entreprise, avec au moins deux personnes qui ont l'accès
 - [ ] Sauvegarde automatique, chez un autre prestataire ou sur un autre compte (effacer l'application ne doit pas l'effacer), et **une restauration essayée**
 - [ ] IA : plafond de dépense posé, actions importantes validées par un humain, moyen de la couper connu, façon de travailler sans elle prévue
-- [ ] Départ d'un salarié : qui coupe son accès, et comment
-      (voir « Quand quelqu'un part »)
+- [ ] Départ d'un salarié : qui coupe son accès, et comment (voir « Quand quelqu'un part »)
 - [ ] Un responsable nommé dans l'entreprise. Mises à jour : qui les fait, et tous les combien
 - [ ] En cas de fuite ou de panne : qui prévenir. Une fuite de données personnelles peut devoir être déclarée à la CNIL sous 72 heures
 - [ ] Prestataires (hébergeur, service d'IA, envoi de mails) : contrat de sous-traitance RGPD accepté, pays où vont les données connu
