@@ -315,7 +315,7 @@ test('un effacement sans retour demande un accord, le reste passe', () => {
   assert.equal(decision(d, 'git push --force'), 'deny', 'un accord ne masque pas un refus');
 });
 
-test('le guide se rappelle tout seul dans un projet cadré, et se tait ailleurs', () => {
+test('le guide se rappelle tout seul dans un projet cadré, et se propose ailleurs', () => {
   const rappel = (cwd) => spawnSync('node', [path.join(S, 'rappel.js')], { input: JSON.stringify({ cwd }), encoding: 'utf8' });
   const d = projet();
   fs.mkdirSync(path.join(d, 'src'));
@@ -327,7 +327,8 @@ test('le guide se rappelle tout seul dans un projet cadré, et se tait ailleurs'
   ecrire(d, 'a.js', '1');
   assert.match(rappel(d).stdout, /Dernier contrôle : PÉRIMÉ/);
   const r = rappel(projet(null));
-  assert.equal(r.stdout + r.stderr, '');
+  assert.match(r.stdout, /contremaitre:appli/);
+  assert.doesNotMatch(r.stdout, /Dernier contrôle/);
 });
 
 test('un script qui vide la base demande un accord, un script ordinaire passe', () => {

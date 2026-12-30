@@ -1,4 +1,4 @@
-// Hook SessionStart : dans un projet cadré, rappelle à Claude de suivre le guide sans que l'utilisateur ait à le demander.
+// Hook SessionStart : rappelle à Claude de suivre le guide sans que l'utilisateur ait à taper la commande.
 const fs = require('node:fs');
 const { trouverRacine, empreinte, fichierControle } = require('./commun.js');
 
@@ -13,5 +13,7 @@ if (racine) {
     const note = JSON.parse(fs.readFileSync(fichierControle(racine), 'utf8'));
     etat = note.empreinte === empreinte(racine) ? `passé le ${note.date.slice(0, 10)} sur ce code` : 'PÉRIMÉ, le code a changé depuis';
   } catch { /* jamais contrôlé */ }
-  console.log(`Dernier contrôle : ${etat}. « Contrôle passé » ou « tests passés » écrit dans le cadrage raconte le passé : avant de l'annoncer, ou si on te demande un bilan, lance controle.js dans cette conversation et donne le résultat que tu as vu.`);
+  console.log(`Dernier contrôle : ${etat}. « Contrôle passé » ou « tests passés » écrit dans le cadrage raconte le passé : avant de l'annoncer, ou si on te demande un bilan, lance controle.js dans cette conversation et donne le résultat que tu as vu. Si on te signale un défaut : écris d'abord le test qui échoue, corrige la cause, cherche la même erreur dans les autres fichiers, et dis où tu as cherché.`);
+} else {
+  console.log('Contremaître est installé. Si l\'utilisateur veut créer, reprendre, modifier ou mettre en ligne une application, un site avec des comptes, une page de rendez-vous ou de commande, un formulaire, un tableau de bord ou un outil pour son activité, même « vite fait », charge le skill contremaitre:appli avant toute question et tout code, sans attendre qu\'il tape la commande, et dis-le en une phrase. Pour toute autre demande (question, texte, tableur, script jetable), ou s\'il préfère s\'en passer, n\'en parle pas.');
 }

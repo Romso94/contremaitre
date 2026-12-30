@@ -23,9 +23,9 @@ Puis fermez et rouvrez Claude Code.
 
 Ouvrez Claude Code dans le dossier de votre projet, et dites ce que vous voulez avec vos mots :
 
-```
-/contremaitre:appli je veux un outil pour suivre mes clients et mes devis
-```
+> Je veux un outil pour suivre mes clients et mes devis.
+
+Contremaître se lance en général tout seul. S'il ne se présente pas, tapez `/contremaitre:appli` avant votre demande.
 
 Répondez aux questions, puis essayez ce que l'IA fabrique, étape par étape. **Pendant la construction, utilisez des clients inventés**, jamais les vrais.
 

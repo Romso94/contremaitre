@@ -77,7 +77,8 @@ if (niveau(racine) !== 1)
 LOT PAS ENCORE TERMINÉ. Si ce lot touche aux accès, aux données ou aux envois, avant le bilan et le commit :
 1. lance un sous-agent neuf (outil Agent ou Task). Donne-lui securite/cadrage.md, la demande de l'utilisateur mot pour mot et la
    liste des fichiers modifiés, pas tes conclusions. Demande-lui : comment lire ou modifier ce qui est interdit, avec la requête
-   exacte ; ce que l'utilisateur ne pourra pas faire alors qu'il l'a demandé ; ce qui abîmerait une base déjà remplie.
+   exacte ; ce que l'utilisateur ne pourra pas faire alors qu'il l'a demandé ; un même chiffre
+   qui diffère d'un écran à l'autre ; ce qui abîmerait une base déjà remplie.
 2. essaie chaque piste sur l'application, corrige, relance ce contrôle.
 3. écris dans le bilan une ligne « Œil neuf » : ce qui a été trouvé, ou « pas fait » et pourquoi.`);
 // En dernier : ce qui est lu en dernier est ce qui est fait.
